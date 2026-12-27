@@ -1003,8 +1003,7 @@ export function Approval() {
         requestId={requestId}
         site={site}
         isLoading={isLoading}
-        updateError={privacyUpdateError}
-        onSourceChange={handleEvmTransferPrivacyChange}
+        onDataChange={setData}
         onDecision={approved => void handleDecision(approved)}
       />
     )

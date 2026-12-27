@@ -1,7 +1,9 @@
 import { ZEC_DECIMALS } from '@/config/wallet'
+import { getResponseErrorMessage } from '@/lib/errors'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 
-export type ZcashPaymentSource = 'shielded' | 'transparent'
+// `instant` is ZEC already held in NEAR Confidential.
+export type ZcashPaymentSource = 'instant' | 'shielded' | 'transparent'
 export type ZcashPaymentProgress =
   | 'sending'
   | 'confirming'
@@ -16,11 +18,16 @@ export interface EvmZcashPaymentView {
   // `funding` tops up the user's own account before a contract call.
   readonly purpose: 'payment' | 'funding'
   readonly amount: string
-  readonly asset: Readonly<{ assetId: string; symbol: string; blockchain: string }>
+  readonly asset: Readonly<{
+    assetId: string
+    symbol: string
+    blockchain: string
+    iconUrl?: string
+  }>
   readonly recipient: string
   readonly source: ZcashPaymentSource
   // Spendable ZEC by source.
-  readonly balances: Readonly<Record<ZcashPaymentSource, string>>
+  readonly balances: Readonly<{ instant: string | null; shielded: string; transparent: string }>
   readonly zec: string
   readonly fee: string | null
   readonly expiresAt: number | null
@@ -45,7 +52,8 @@ export function parseEvmZcashPayment(data: unknown): EvmZcashPaymentView | null 
   const { asset, balances } = data
   if (
     (data.purpose !== 'payment' && data.purpose !== 'funding') ||
-    (data.source !== 'shielded' && data.source !== 'transparent') ||
+    (data.source !== 'instant' && data.source !== 'shielded' && data.source !== 'transparent') ||
+    (balances.instant !== undefined && !isRaw(balances.instant)) ||
     !isRaw(data.amountRaw) ||
     !isRaw(data.amountZats) ||
     !isRaw(balances.shielded) ||
@@ -75,10 +83,24 @@ export function parseEvmZcashPayment(data: unknown): EvmZcashPaymentView | null 
     quoteId: data.quoteId === undefined ? null : String(data.quoteId),
     purpose: data.purpose,
     amount: formatBaseUnitDecimalAmount(BigInt(data.amountRaw), Number(asset.decimals)),
-    asset: { assetId: asset.assetId, symbol: asset.symbol, blockchain: asset.blockchain },
+    asset: {
+      assetId: asset.assetId,
+      symbol: asset.symbol,
+      blockchain: asset.blockchain,
+      ...(typeof asset.iconUrl === 'string' && asset.iconUrl.startsWith('https://')
+        ? { iconUrl: asset.iconUrl }
+        : {})
+    },
     recipient: data.recipient,
     source: data.source,
-    balances: { shielded: zec(balances.shielded), transparent: zec(balances.transparent) },
+    balances: {
+      instant:
+        balances.instant === undefined || balances.instant === '0'
+          ? null
+          : zec(String(balances.instant)),
+      shielded: zec(balances.shielded),
+      transparent: zec(balances.transparent)
+    },
     zec: zec(data.amountZats),
     fee: data.feeZats === undefined ? null : zec(data.feeZats),
     expiresAt: data.expiresAt === undefined ? null : Number(data.expiresAt),
@@ -123,6 +145,22 @@ export function parseZcashPaymentStatus(value: unknown): ZcashPaymentStatus | nu
             : null
       }
     : null
+}
+
+/** Quotes the payment again from another source; resolves with the updated review. */
+export async function changeZcashPaymentSource(
+  requestId: string,
+  source: ZcashPaymentSource
+): Promise<Record<string, unknown>> {
+  const response: unknown = await chrome.runtime.sendMessage({
+    type: 'DAPP_ZEC_SOURCE_CHANGE',
+    requestId,
+    source
+  })
+  if (!isRecord(response) || !isRecord(response.data)) {
+    throw new Error(getResponseErrorMessage(response) ?? 'This source is unavailable')
+  }
+  return response.data
 }
 
 /** Follows a payment that the Background records, for as long as the window shows it. */

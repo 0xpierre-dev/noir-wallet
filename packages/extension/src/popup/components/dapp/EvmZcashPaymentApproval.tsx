@@ -9,6 +9,7 @@ import { submitApprovalWindow } from '@/popup/services/approval-submit'
 import { formatChainTransactionExplorerUrl } from '@/popup/services/chain-explorer'
 import type { DAppSite } from '@/popup/services/dapp-site'
 import {
+  changeZcashPaymentSource,
   parseEvmZcashPayment,
   watchZcashPayment,
   type EvmZcashPaymentView,
@@ -36,8 +37,7 @@ interface EvmZcashPaymentApprovalProps {
   readonly requestId: string | null
   readonly site: DAppSite
   readonly isLoading: boolean
-  readonly updateError: string
-  readonly onSourceChange: (shielded: boolean) => Promise<void>
+  readonly onDataChange: (data: Record<string, unknown>) => void
   readonly onDecision: (approved: boolean) => void
 }
 
@@ -120,6 +120,7 @@ function PaymentRoute({
           <TokenIcon
             assetId={payment.asset.assetId}
             symbol={payment.asset.symbol}
+            icon={payment.asset.iconUrl}
             blockchain={payment.asset.blockchain}
             size={48}
             showChainBadge={state !== 'delivered'}
@@ -169,9 +170,34 @@ function SourceSelector({
   readonly onChange: (source: ZcashPaymentSource) => void
 }) {
   const { t } = useTranslation()
+  const { instant, shielded, transparent } = payment.balances
+  const options = [
+    ...(instant === null
+      ? []
+      : [
+          {
+            source: 'instant' as const,
+            icon: 'lucide:zap',
+            label: t('dapp.instantZec'),
+            balance: instant
+          }
+        ]),
+    {
+      source: 'shielded' as const,
+      icon: 'lucide:shield-check',
+      label: t('dapp.shieldedZec'),
+      balance: shielded
+    },
+    {
+      source: 'transparent' as const,
+      icon: 'lucide:eye',
+      label: t('dapp.transparentZec'),
+      balance: transparent
+    }
+  ]
   return (
     <div role="radiogroup" aria-label={t('dapp.payFrom')} className="grid grid-cols-2 gap-2">
-      {(['shielded', 'transparent'] as const).map(source => {
+      {options.map(({ source, icon, label, balance }) => {
         const selected = current === source
         return (
           <button
@@ -186,22 +212,30 @@ function SourceSelector({
             className={cn(
               'wallet-interactive min-w-0 rounded-xl border px-3 py-2.5 text-left',
               'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+              source === 'instant' && 'col-span-2 flex items-center justify-between gap-3',
               selected ? 'border-primary bg-primary/10' : 'border-border bg-card/35'
             )}
           >
-            <span className="flex items-center gap-1.5 text-sm font-medium">
-              <Icon
-                icon={source === 'shielded' ? 'lucide:shield-check' : 'lucide:eye'}
-                width={14}
-                height={14}
-                aria-hidden="true"
-                className={selected ? 'text-primary' : 'text-muted'}
-              />
-              {t(source === 'shielded' ? 'dapp.shieldedZec' : 'dapp.transparentZec')}
+            <span className="min-w-0">
+              <span className="flex items-center gap-1.5 text-sm font-medium">
+                <Icon
+                  icon={icon}
+                  width={14}
+                  height={14}
+                  aria-hidden="true"
+                  className={selected ? 'text-primary' : 'text-muted'}
+                />
+                {label}
+              </span>
+              <span className="mt-0.5 block text-xs text-muted">
+                {t('send.balance')} <AmountDisplay value={balance} symbol="ZEC" />
+              </span>
             </span>
-            <span className="mt-0.5 block text-xs text-muted">
-              {t('send.balance')} <AmountDisplay value={payment.balances[source]} symbol="ZEC" />
-            </span>
+            {source === 'instant' && (
+              <span className="shrink-0 rounded-full bg-primary/15 px-2.5 py-1 text-xs font-medium text-primary">
+                {t('dapp.inSeconds')}
+              </span>
+            )}
           </button>
         )
       })}
@@ -251,6 +285,7 @@ function PaymentProgress({
   const elapsed = formatDuration((times.delivered ?? now) - startedAt)
 
   const swapping = phase === 'swapping' || times.swapping !== undefined
+  const instant = payment.source === 'instant'
   const reached = delivered ? 3 : phase === 'sending' ? 0 : swapping ? 2 : 1
   const funding = payment.purpose === 'funding'
   const steps = [
@@ -259,7 +294,7 @@ function PaymentProgress({
       label: t(reached > 0 ? 'dapp.zecSent' : 'dapp.sendingZec'),
       detail: t('dapp.sendingZecDetail'),
       from: startedAt,
-      to: times.confirming
+      to: times.confirming ?? times.swapping
     },
     {
       id: 'confirmed',
@@ -271,30 +306,35 @@ function PaymentProgress({
     {
       id: 'delivered',
       label: t(funding ? 'dapp.accountFunded' : 'dapp.sitePaid'),
-      detail: t('dapp.swappingDetail', { symbol: payment.asset.symbol }),
+      detail: t(instant ? 'dapp.exchangingDetail' : 'dapp.swappingDetail', {
+        symbol: payment.asset.symbol
+      }),
       from: times.swapping,
       to: times.delivered
     }
-  ].map(({ id, label, detail, from, to }, index): TransactionProgressStep => {
-    const state =
-      index < reached ? 'complete' : index > reached ? 'pending' : stopped ? 'failed' : 'active'
-    return {
-      id,
-      label,
-      state,
-      ...(state === 'active' ? { detail } : {}),
-      statusLabel:
-        state === 'complete'
-          ? from !== undefined && to !== undefined
-            ? formatDuration(to - from)
-            : t('dapp.stepDone')
-          : state === 'active'
-            ? t('dapp.stepActive')
-            : state === 'failed'
-              ? t('dapp.stepStopped')
-              : ''
-    }
-  })
+  ]
+    .map(({ id, label, detail, from, to }, index): TransactionProgressStep => {
+      const state =
+        index < reached ? 'complete' : index > reached ? 'pending' : stopped ? 'failed' : 'active'
+      return {
+        id,
+        label,
+        state,
+        ...(state === 'active' ? { detail } : {}),
+        statusLabel:
+          state === 'complete'
+            ? from !== undefined && to !== undefined
+              ? formatDuration(to - from)
+              : t('dapp.stepDone')
+            : state === 'active'
+              ? t('dapp.stepActive')
+              : state === 'failed'
+                ? t('dapp.stepStopped')
+                : ''
+      }
+      // ZEC in NEAR Confidential is already past Zcash.
+    })
+    .filter(step => !instant || step.id !== 'confirmed')
   const reference =
     destinationHash && payment.asset.assetId.includes('/')
       ? new Map([
@@ -350,7 +390,15 @@ function PaymentProgress({
         ) : (
           <div className="space-y-1 px-1 text-xs leading-5 text-muted">
             <p className="flex items-center justify-between gap-3">
-              <span>{t(delivered ? 'dapp.paymentTook' : 'dapp.paymentUsually')}</span>
+              <span>
+                {t(
+                  delivered
+                    ? 'dapp.paymentTook'
+                    : instant
+                      ? 'dapp.paymentUsuallyInstant'
+                      : 'dapp.paymentUsually'
+                )}
+              </span>
               <span className="shrink-0 text-sm font-medium tabular-nums text-foreground">
                 {elapsed}
               </span>
@@ -385,7 +433,7 @@ export function EvmZcashPaymentApproval(props: EvmZcashPaymentApprovalProps) {
 
   const paid = payment?.paidHash ?? null
   const short = payment !== null && paid === null && payment.quoteId === null
-  const busy = props.isLoading || sending
+  const busy = props.isLoading || sending || chosenSource !== null
   const pay = async () => {
     if (!props.requestId || !payment || busy) return
     if (paid) return props.onDecision(true)
@@ -396,6 +444,17 @@ export function EvmZcashPaymentApproval(props: EvmZcashPaymentApprovalProps) {
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : t('dapp.payWithZecExpired'))
       setSending(false)
+    }
+  }
+  const changeSource = async (source: ZcashPaymentSource) => {
+    if (!props.requestId || busy) return
+    setChosenSource(source)
+    try {
+      props.onDataChange(await changeZcashPaymentSource(props.requestId, source))
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : t('dapp.payWithZecExpired'))
+    } finally {
+      setChosenSource(null)
     }
   }
   const startNewPurchase = async () => {
@@ -409,8 +468,7 @@ export function EvmZcashPaymentApproval(props: EvmZcashPaymentApprovalProps) {
       setSending(false)
     }
   }
-  const problem =
-    payment === null || expired ? t('dapp.payWithZecExpired') : error || props.updateError
+  const problem = payment === null || expired ? t('dapp.payWithZecExpired') : error
 
   return (
     <ApprovalWindowLayout
@@ -458,10 +516,7 @@ export function EvmZcashPaymentApproval(props: EvmZcashPaymentApprovalProps) {
                 disabled={busy}
                 onChange={source => {
                   setError('')
-                  setChosenSource(source)
-                  void props
-                    .onSourceChange(source === 'shielded')
-                    .finally(() => setChosenSource(null))
+                  void changeSource(source)
                 }}
               />
             )}
@@ -472,7 +527,7 @@ export function EvmZcashPaymentApproval(props: EvmZcashPaymentApprovalProps) {
                   {formatSortAddress(payment.recipient)}
                 </span>
               </div>
-              {payment.fee !== null && !paid && (
+              {payment.fee !== null && payment.fee !== '0' && !paid && (
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="text-sm text-muted">{t('send.networkFee')}</span>
                   <span className="text-sm text-foreground/90">
@@ -496,9 +551,11 @@ export function EvmZcashPaymentApproval(props: EvmZcashPaymentApprovalProps) {
                   {t(
                     payment.source === 'transparent'
                       ? 'dapp.transparentPaymentNote'
-                      : payment.purpose === 'funding'
-                        ? 'dapp.fundingNote'
-                        : 'dapp.payWithZecNote'
+                      : payment.source === 'instant'
+                        ? 'dapp.instantPaymentNote'
+                        : payment.purpose === 'funding'
+                          ? 'dapp.fundingNote'
+                          : 'dapp.payWithZecNote'
                   )}
                 </p>
               )

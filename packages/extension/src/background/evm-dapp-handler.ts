@@ -48,6 +48,7 @@ import type {
   EvmDAppPrivateTransferPort,
   EvmDAppPrivateTransferPreparation
 } from './evm-dapp-private-transfer'
+import type { ZecPaymentSource } from './zec-payment-sources'
 import type {
   EvmDAppZcashPayment,
   EvmDAppZcashPaymentInput,
@@ -87,6 +88,7 @@ export interface EvmDAppApprovalPort {
       readonly onEvmApprovalAmountChange?: (amountRaw: string) => Promise<unknown>
       readonly onEvmFeeTierPreviews?: () => Promise<unknown>
       readonly onEvmTransferPrivacyChange?: (enabled: boolean) => Promise<unknown>
+      readonly onZecSourceChange?: (source: ZecPaymentSource) => Promise<unknown>
       readonly onSubmit?: (payload: unknown) => Promise<unknown>
     }
   ) => Promise<{
@@ -1108,8 +1110,8 @@ export class BackgroundEvmDAppHandler {
     let sent = false
     try {
       await this.options.approval.requestExternalApproval(origin, 'evmZcashPayment', review(), {
-        onEvmTransferPrivacyChange: async shielded => {
-          await payment.select(shielded ? 'shielded' : 'transparent')
+        onZecSourceChange: async source => {
+          await payment.select(source)
           return review()
         },
         onSubmit: async quoteId => {

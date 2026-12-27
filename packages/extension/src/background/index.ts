@@ -44,6 +44,7 @@ import type { LedgerSigningPayload } from '@/core/worker/types'
 import { resolveEvmAddressRole } from '@/core/accounts/evm-address-role'
 import { parseEvmTransferIntent } from '@/infrastructure/chains/evm'
 import {
+  ZEC_ZCASH_ASSET,
   getConfidentialFundingNetworkConfig,
   isNoirPublicConfidentialTransferReferral
 } from '@/config/intents'
@@ -418,6 +419,7 @@ import {
 import type { TaskFundingLoopService } from './task-funding-loop'
 import { createEvmDAppZcashPaymentPort, resolveZcashPaymentAsset } from './evm-dapp-zcash-payment'
 import type { SiteZecFundingRequest } from '@/config/site-zec-funding'
+import { createZecPaymentPort } from './zec-payment-sources'
 import { ChromeZcashPaymentStore } from './evm-dapp-zcash-payment-store'
 import { createTaskZcashFundingPort, type TaskZcashAccount } from './task-zcash-funding'
 import { marginalFeeForTier } from '@/core/zcash/fee-policy'
@@ -3991,6 +3993,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     message.type === 'DAPP_EVM_APPROVAL_AMOUNT_CHANGE' ||
     message.type === 'DAPP_EVM_FEE_TIER_PREVIEWS' ||
     message.type === 'DAPP_EVM_TRANSFER_PRIVACY_CHANGE' ||
+    message.type === 'DAPP_ZEC_SOURCE_CHANGE' ||
     message.type === 'HW_SIGN_RESULT' ||
     message.type === 'UNLOCK_SUCCESS' ||
     message.type === 'CLEAR_WALLET_INIT_STATE' ||
@@ -8653,7 +8656,15 @@ const taskZcashFundingPort = createTaskZcashFundingPort({
 
 // Payments that sites ask for on EVM chains, made from the active account's ZEC.
 const zcashPaymentPort = createEvmDAppZcashPaymentPort({
-  zcash: taskZcashFundingPort,
+  zcash: createZecPaymentPort(taskZcashFundingPort, {
+    coordinator: () => confidentialFundingCoordinator,
+    zec: {
+      chainId: getZcashChainId(DEFAULT_NETWORK),
+      chainName: 'zec',
+      assetId: `${getZcashChainId(DEFAULT_NETWORK)}/slip44:133`,
+      protocolAssetId: ZEC_ZCASH_ASSET
+    }
+  }),
   store: new ChromeZcashPaymentStore(),
   readPrice: async protocolAssetId => {
     const tokens = await backgroundSwapTokenCatalog.read()

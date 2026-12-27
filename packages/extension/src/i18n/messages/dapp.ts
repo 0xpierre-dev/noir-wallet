@@ -395,6 +395,13 @@ export const dappMessages = {
   ],
   payWithZec: ['Pay with ZEC', 'ZEC로 결제', '使用 ZEC 付款'],
   payFrom: ['Pay from', '결제 출처', '付款來源'],
+  instantZec: ['Instant', '즉시', '即時'],
+  inSeconds: ['In seconds', '몇 초 안에', '數秒內'],
+  instantPaymentNote: [
+    'From your NEAR Confidential balance. No Zcash block to wait for.',
+    'NEAR Confidential 잔액에서 결제합니다. Zcash 블록을 기다리지 않습니다.',
+    '使用你的 NEAR Confidential 餘額，無需等待 Zcash 區塊。'
+  ],
   shieldedZec: ['Shielded', '차폐', '隱蔽'],
   transparentZec: ['Transparent', '투명', '透明'],
   siteReceives: ['Site receives', '사이트가 받는 금액', '網站收到'],
@@ -439,6 +446,7 @@ export const dappMessages = {
     '你可以關閉此視窗，但請保持網站開啟。'
   ],
   paymentUsually: ['Usually 2 to 4 minutes', '보통 2~4분 소요', '通常需要 2 至 4 分鐘'],
+  paymentUsuallyInstant: ['Usually under a minute', '보통 1분 이내', '通常不到 1 分鐘'],
   paymentTook: ['Paid in', '결제 소요 시간', '付款耗時'],
   sendingZec: ['Sending ZEC', 'ZEC 전송 중', '正在送出 ZEC'],
   sendingZecDetail: [
@@ -460,6 +468,11 @@ export const dappMessages = {
     'ZEC received. Exchanging it for {symbol}.',
     'ZEC를 받았습니다. {symbol}(으)로 교환 중입니다.',
     '已收到 ZEC，正在兌換為 {symbol}。'
+  ],
+  exchangingDetail: [
+    'Exchanging your ZEC for {symbol}.',
+    'ZEC를 {symbol}(으)로 교환 중입니다.',
+    '正在將 ZEC 兌換為 {symbol}。'
   ],
   zecSent: ['ZEC sent', 'ZEC 전송됨', '已送出 ZEC'],
   zcashConfirms: ['Zcash confirms it', 'Zcash에서 확인', 'Zcash 確認'],

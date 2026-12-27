@@ -99,7 +99,7 @@ export type ZcashPaymentSource = 'shielded' | 'transparent'
 export type ZcashBalances = Readonly<Record<ZcashPaymentSource, string>>
 
 export class InsufficientZecError extends Error {
-  constructor(readonly requiredZats: string) {
+  constructor(readonly requiredZats: string | null) {
     super('Not enough ZEC for this payment')
     this.name = 'InsufficientZecError'
   }

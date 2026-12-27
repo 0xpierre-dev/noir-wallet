@@ -76,6 +76,7 @@ function harness(
 ) {
   const quotes = []
   const sent = []
+  const discarded = []
   const port = createEvmDAppZcashPaymentPort({
     resolveAsset,
     readPrice: async assetId => (assetId === 'nep141:bnb.omdep.near' ? 800 : null),
@@ -84,6 +85,7 @@ function harness(
     waitMs: 200,
     zcash: {
       balances: async () => balances,
+      discard: async quoteId => discarded.push(quoteId),
       wasSent: async (_scope, quoteId) => claimed(quoteId),
       async quote(request) {
         quotes.push(request)
@@ -108,7 +110,7 @@ function harness(
       }
     }
   })
-  return { port, quotes, sent }
+  return { port, quotes, sent, discarded }
 }
 
 const paid = { state: 'success', destinationHash: HASH }
@@ -267,6 +269,37 @@ test.describe('Site payments from ZEC', () => {
 
     const empty = harness([paid], { balances: { shielded: '0', transparent: '0' } })
     expect(await empty.port.prepare(input)).toBeNull()
+  })
+
+  test('prefers instant ZEC, frees what it does not use, and skips the Zcash wait', async () => {
+    const balances = { shielded: '9000000', transparent: '0', instant: '9000000' }
+    const { port, sent, discarded } = harness([{ state: 'pending', swapping: true }, paid], {
+      balances
+    })
+    const payment = await port.prepare(input)
+    expect(payment.approvalData()).toMatchObject({ source: 'instant', quoteId: 'quote-1' })
+    await payment.select('shielded')
+    await payment.send('quote-2')
+    await payment.close()
+    expect([sent, discarded]).toEqual([['quote-2'], ['quote-1']])
+
+    const instant = await port.prepare({ ...input, amountRaw: '7' })
+    await instant.send(instant.approvalData().quoteId)
+    const { times } = storage.get(instant.approvalData().progressKey)
+    expect(times.swapping).toBeGreaterThan(0)
+    expect(times.confirming).toBeUndefined()
+    await instant.close()
+    expect(discarded).toHaveLength(1)
+
+    const rejected = await port.prepare({ ...input, amountRaw: '8' })
+    await rejected.close()
+    expect(discarded.at(-1)).toBe(rejected.approvalData().quoteId)
+
+    const small = harness([paid], { balances: { ...balances, instant: '10' } })
+    expect((await small.port.prepare({ ...input, amountRaw: '9' })).approvalData()).toMatchObject({
+      source: 'shielded',
+      quoteId: 'quote-2'
+    })
   })
 
   test('tops up an account with an amount worth sending, once however gas moves', async () => {

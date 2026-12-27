@@ -14,13 +14,8 @@ import {
   type ZcashPaymentStore
 } from './evm-dapp-zcash-payment-store'
 import type { ZcashFundingScope } from './task-funding-loop'
-import {
-  InsufficientZecError,
-  ZecNotSentError,
-  type ZcashBalances,
-  type ZcashFundingPort,
-  type ZcashPaymentSource
-} from './task-zcash-funding'
+import { InsufficientZecError, ZecNotSentError } from './task-zcash-funding'
+import type { ZecPaymentBalances, ZecPaymentPort, ZecPaymentSource } from './zec-payment-sources'
 
 const DEFAULT_SLIPPAGE_BPS = 100
 // Halved once the ZEC arrived, when the site is seconds away from being paid.
@@ -34,7 +29,7 @@ const MINIMUM_FUNDING_USD = 2
 const MINIMUM_QUOTE_LIFE_MS = 5 * 60_000
 
 interface Quoted {
-  readonly source: ZcashPaymentSource
+  readonly source: ZecPaymentSource
   readonly quoteId: string | null
   readonly expiresAt: number
   readonly approvalData: Readonly<Record<string, unknown>>
@@ -55,7 +50,7 @@ export interface EvmDAppZcashPaymentInput {
 export interface EvmDAppZcashPayment {
   /** What the approval window shows for the selected source. */
   readonly approvalData: () => Readonly<Record<string, unknown>>
-  readonly select: (source: ZcashPaymentSource) => Promise<void>
+  readonly select: (source: ZecPaymentSource) => Promise<void>
   /** Sends the ZEC of the quote the user approved. Rejects only when nothing was sent. */
   readonly send: (quoteId: unknown) => Promise<void>
   /** Resolves with the transaction that paid the recipient. */
@@ -85,10 +80,14 @@ export interface EvmDAppZcashPaymentPort {
   readonly recover: () => Promise<void>
 }
 
+export interface ZcashPaymentAsset extends TaskFundingAsset {
+  readonly iconUrl?: string
+}
+
 export interface EvmDAppZcashPaymentDeps {
-  readonly zcash: ZcashFundingPort
+  readonly zcash: ZecPaymentPort
   readonly store: ZcashPaymentStore
-  readonly resolveAsset: (chainId: string, tokenContract: string | null) => TaskFundingAsset | null
+  readonly resolveAsset: (chainId: string, tokenContract: string | null) => ZcashPaymentAsset | null
   // The dollar price 1Click gives an asset, by its protocol ID.
   readonly readPrice: (protocolAssetId: string) => Promise<number | null>
   readonly pollMs?: number
@@ -108,7 +107,7 @@ export function resolveZcashPaymentAsset(
   networks: readonly EvmNetworkConfig[],
   chainId: string,
   tokenContract: string | null
-): TaskFundingAsset | null {
+): ZcashPaymentAsset | null {
   if (tokenContract !== null) {
     const assetId = `${chainId}/erc20:${tokenContract.toLowerCase()}`
     const asset = resolveIntentsEvmAssets(tokens, networks).find(item => item.assetId === assetId)
@@ -119,7 +118,8 @@ export function resolveZcashPaymentAsset(
           chainName: asset.blockchain,
           symbol: asset.symbol,
           decimals: asset.decimals,
-          mint: asset.contractAddress
+          mint: asset.contractAddress,
+          ...(asset.iconUrl ? { iconUrl: asset.iconUrl } : {})
         })
       : null
   }
@@ -140,7 +140,8 @@ export function resolveZcashPaymentAsset(
         chainName: token.blockchain,
         symbol: currency.symbol,
         decimals: currency.decimals,
-        mint: null
+        mint: null,
+        ...(token.icon ? { iconUrl: token.icon } : {})
       })
     : null
 }
@@ -271,15 +272,15 @@ export function createEvmDAppZcashPaymentPort(
       reviewing.add(id)
       const { scope } = input
       let amountRaw = input.amountRaw
-      let current: Quoted
-      const quotes = new Map<ZcashPaymentSource, Quoted>()
+      let current: Quoted | undefined
+      const quotes = new Map<ZecPaymentSource, Quoted>()
       let sent: ZcashPaymentRecord | null = null
       let sending: Promise<void> | null = null
       let closed = false
 
       const quote = async (
-        source: ZcashPaymentSource,
-        balances: ZcashBalances
+        source: ZecPaymentSource,
+        balances: ZecPaymentBalances
       ): Promise<Quoted> => {
         const shared = {
           purpose: input.purpose,
@@ -289,7 +290,8 @@ export function createEvmDAppZcashPaymentPort(
             assetId: asset.assetId,
             symbol: asset.symbol,
             decimals: asset.decimals,
-            blockchain: asset.chainName
+            blockchain: asset.chainName,
+            ...(asset.iconUrl ? { iconUrl: asset.iconUrl } : {})
           },
           source,
           balances,
@@ -319,13 +321,28 @@ export function createEvmDAppZcashPaymentPort(
         } catch (error) {
           if (!(error instanceof InsufficientZecError)) throw error
           // Shown rather than hidden: the user learns how much ZEC the payment needs.
+          const amountZats = error.requiredZats ?? current?.approvalData.amountZats
+          if (amountZats === undefined) throw error
           return {
             source,
             expiresAt: 0,
             quoteId: null,
-            approvalData: Object.freeze({ ...shared, amountZats: error.requiredZats })
+            approvalData: Object.freeze({ ...shared, amountZats })
           }
         }
+      }
+
+      /** The fastest source that can pay. */
+      const quoteBest = async (balances: ZecPaymentBalances): Promise<Quoted> => {
+        if (BigInt(balances.instant ?? '0') > 0n) {
+          const instant = await quote('instant', balances).catch(() => null)
+          if (instant?.quoteId) return instant
+        }
+        const shielded = await quote('shielded', balances)
+        return shielded.quoteId === null &&
+          BigInt(balances.transparent) >= BigInt(String(shielded.approvalData.amountZats))
+          ? quote('transparent', balances)
+          : shielded
       }
 
       try {
@@ -340,17 +357,12 @@ export function createEvmDAppZcashPaymentPort(
           if (minimum && BigInt(minimum) > BigInt(amountRaw)) amountRaw = minimum
         }
         const balances = await zcash.balances(scope)
-        if (BigInt(balances.shielded) + BigInt(balances.transparent) === 0n) {
+        const total = Object.values(balances).reduce((sum, raw) => sum + BigInt(raw), 0n)
+        if (total === 0n) {
           reviewing.delete(id)
           return null
         }
-        current = await quote('shielded', balances)
-        if (
-          current.quoteId === null &&
-          BigInt(balances.transparent) >= BigInt(String(current.approvalData.amountZats))
-        ) {
-          current = await quote('transparent', balances)
-        }
+        current = await quoteBest(balances)
       } catch (error) {
         reviewing.delete(id)
         throw error
@@ -380,27 +392,39 @@ export function createEvmDAppZcashPaymentPort(
           }
         }
         sent = record
-        await store.update(id, quoteId, { phase: 'confirming' }).catch(() => {})
-        void settle(record)
+        const phase = approvalData.source === 'instant' ? 'swapping' : 'confirming'
+        await store.update(id, quoteId, { phase }).catch(() => {})
+        void settle({ ...record, phase })
       }
 
+      let selected: Quoted = current
+      const discardUnused = () =>
+        Promise.all(
+          [...quotes.values()].map(({ quoteId }) =>
+            quoteId && quoteId !== sent?.quoteId ? zcash.discard(quoteId).catch(() => {}) : null
+          )
+        )
       return {
-        approvalData: () => current.approvalData,
+        approvalData: () => selected.approvalData,
         async select(source) {
-          quotes.set(current.source, current)
+          quotes.set(selected.source, selected)
           const known = quotes.get(source)
           const next =
             known && known.expiresAt > Date.now() + MINIMUM_QUOTE_LIFE_MS
               ? known
               : await quote(source, await zcash.balances(scope))
-          if (closed || sending) throw new Error('The ZEC payment can no longer change')
-          current = next
+          quotes.set(source, next)
+          if (closed || sending) {
+            if (closed) await discardUnused()
+            throw new Error('The ZEC payment can no longer change')
+          }
+          selected = next
         },
         send(quoteId) {
-          if (closed || sending || current.quoteId === null || quoteId !== current.quoteId) {
+          if (closed || sending || selected.quoteId === null || quoteId !== selected.quoteId) {
             return Promise.reject(new Error('This ZEC payment changed; review it again'))
           }
-          sending = send(current.quoteId, current.approvalData).catch(error => {
+          sending = send(selected.quoteId, selected.approvalData).catch(error => {
             sending = null
             throw error
           })
@@ -411,6 +435,8 @@ export function createEvmDAppZcashPaymentPort(
         async close() {
           closed = true
           await sending?.catch(() => {})
+          quotes.set(selected.source, selected)
+          await discardUnused()
           reviewing.delete(id)
           return sent !== null
         }
