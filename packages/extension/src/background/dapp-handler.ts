@@ -176,6 +176,7 @@ const APPROVAL_ACTION_PREFIXES = Object.freeze({
     'evmTransaction',
     'evmPrivateTransfer',
     'evmGasFunding',
+    'evmZcashPayment',
     'evmMessage',
     'evmNetwork'
   ]),

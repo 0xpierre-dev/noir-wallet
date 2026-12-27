@@ -1,4 +1,3 @@
-import type { TaskPeaScope } from '@/core/accounts/task-pea'
 import type { NativeZecIntentsSwapReview } from '@/core/services/native-zec-intents-swap'
 import { zatsToZec } from '@/core/services/native-zec-intents-swap'
 import type { SwapStatus } from '@/core/services/intents-api'
@@ -7,7 +6,8 @@ import type { QuoteBinding, SendTransactionParams } from '@/types/wallet'
 import type {
   TaskFundingZcashPort,
   TaskFundingZcashQuote,
-  TaskFundingZcashStatus
+  TaskFundingZcashStatus,
+  ZcashFundingScope
 } from './task-funding-loop'
 
 /** The active Zcash account, which must be the account the task belongs to. */
@@ -76,7 +76,8 @@ type TaskZcashFundingCoordinator = {
     network: 'mainnet' | 'testnet'
     walletId: string
     accountId: string
-    amountZats: string
+    amountZats?: string
+    exactOutputRaw?: string
     destination: { chainId: string; assetId: string; protocolAssetId: string; recipient: string }
     refundAddress: string
     recipientType: 'DESTINATION_CHAIN'
@@ -98,7 +99,7 @@ export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): TaskFund
   // The fee each quote was shown with, so the send never pays more than the user approved.
   const fees = new Map<string, TaskZcashFee>()
 
-  const requireAccount = async (scope: TaskPeaScope): Promise<TaskZcashAccount> => {
+  const requireAccount = async (scope: ZcashFundingScope): Promise<TaskZcashAccount> => {
     const account = await deps.readAccount()
     if (
       !account ||
@@ -121,7 +122,9 @@ export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): TaskFund
         network: account.network,
         walletId: account.walletId,
         accountId: account.accountId,
-        amountZats: input.amountRaw,
+        ...('exactOutputRaw' in input
+          ? { exactOutputRaw: input.exactOutputRaw }
+          : { amountZats: input.amountRaw }),
         destination: {
           chainId: destination.assetId.split('/')[0]!,
           assetId: destination.assetId,
@@ -134,7 +137,9 @@ export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): TaskFund
         slippageBps: input.slippageBps
       })
       if (
-        review.amountZats !== input.amountRaw ||
+        ('exactOutputRaw' in input
+          ? review.minimumOutputRaw !== input.exactOutputRaw
+          : review.amountZats !== input.amountRaw) ||
         review.destination.recipient !== input.recipient ||
         review.destination.assetId !== destination.assetId ||
         review.destinationDecimals !== destination.decimals

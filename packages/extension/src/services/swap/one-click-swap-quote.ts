@@ -42,7 +42,7 @@ export async function fetchQuote(
           }
         : {}),
       dry: false,
-      swapType: 'EXACT_INPUT',
+      swapType: params.swapType ?? 'EXACT_INPUT',
       refundType: 'ORIGIN_CHAIN',
       recipientType: 'DESTINATION_CHAIN',
       depositType: 'ORIGIN_CHAIN',

@@ -411,6 +411,7 @@ import {
   TASK_FUNDING_LOOP_ALARM
 } from './task-funding'
 import type { TaskFundingLoopService } from './task-funding-loop'
+import { createEvmDAppZcashPaymentPort, resolveZcashPaymentAsset } from './evm-dapp-zcash-payment'
 import { createTaskZcashFundingPort, type TaskZcashAccount } from './task-zcash-funding'
 import { marginalFeeForTier } from '@/core/zcash/fee-policy'
 import { loadActiveTaskPeaScope, TaskAuthorizationManager } from './task-authorizations'
@@ -1755,7 +1756,8 @@ async function reloadMultichainRuntime(
           service: rheaSwapService,
           signatureCoordinator: rheaSwapEvmSignatureCoordinator
         }
-      : undefined
+      : undefined,
+    zcashPaymentPort
   )
   evmDAppHandler = nextEvmDAppHandler
   evmDAppOrigins = new EvmDAppOriginRuntime({
@@ -1777,7 +1779,8 @@ async function reloadMultichainRuntime(
         handleEvmDAppNetworkRequest,
         rheaSwapService && rheaSwapEvmSignatureCoordinator
           ? { service: rheaSwapService, signatureCoordinator: rheaSwapEvmSignatureCoordinator }
-          : undefined
+          : undefined,
+        zcashPaymentPort
       )
     }
   })
@@ -8581,6 +8584,18 @@ const taskZcashFundingPort = createTaskZcashFundingPort({
       walletId: account.walletId,
       accountId: account.accountId
     })
+})
+
+// Payments that sites ask for on EVM chains, made from the active account's shielded ZEC.
+const zcashPaymentPort = createEvmDAppZcashPaymentPort({
+  zcash: taskZcashFundingPort,
+  resolveAsset: (chainId, tokenContract) =>
+    resolveZcashPaymentAsset(
+      intentsFullCatalogTokens,
+      resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings()),
+      chainId,
+      tokenContract
+    )
 })
 
 async function handleBackgroundZcashTx(params: {

@@ -251,7 +251,7 @@ export interface TaskFundingSwapPort {
   buildTransaction(quoteHandle: string): Promise<string>
 }
 
-/** A 1Click quote for ZEC from the user's Zcash account, sent straight to a task address. */
+/** A 1Click quote for ZEC from the user's Zcash account, sent straight to an address. */
 export interface TaskFundingZcashQuote {
   readonly quoteId: string
   // ZEC, in zatoshi.
@@ -271,19 +271,21 @@ export interface TaskFundingZcashStatus {
   readonly expiresAt: number
 }
 
+export type ZcashFundingScope = Pick<TaskPeaScope, 'network' | 'keyDomainId' | 'accountId'>
+
 export interface TaskFundingZcashPort {
   quote(
     input: Readonly<{
-      scope: TaskPeaScope
+      scope: ZcashFundingScope
       recipient: string
-      amountRaw: string
       destination: TaskFundingAsset
       slippageBps: number
-    }>
+    }> &
+      Readonly<{ amountRaw: string } | { exactOutputRaw: string }>
   ): Promise<TaskFundingZcashQuote>
   // Sends the quoted ZEC from the account's shielded balance. Rejects only when nothing was sent.
-  send(scope: TaskPeaScope, quoteId: string): Promise<void>
-  status(scope: TaskPeaScope, quoteId: string): Promise<TaskFundingZcashStatus>
+  send(scope: ZcashFundingScope, quoteId: string): Promise<void>
+  status(scope: ZcashFundingScope, quoteId: string): Promise<TaskFundingZcashStatus>
 }
 
 export interface TaskFundingTasksPort {

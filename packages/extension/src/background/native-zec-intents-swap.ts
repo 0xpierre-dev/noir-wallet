@@ -500,7 +500,8 @@ export class NativeZecIntentsSwapCoordinator {
         input.network !== this.options.network ||
         !ID_PATTERN.test(input.walletId) ||
         !ID_PATTERN.test(input.accountId) ||
-        !AMOUNT_PATTERN.test(input.amountZats) ||
+        !AMOUNT_PATTERN.test(input.exactOutputRaw ?? input.amountZats ?? '') ||
+        (input.exactOutputRaw !== undefined && input.amountZats !== undefined) ||
         !Number.isSafeInteger(input.slippageBps) ||
         input.slippageBps < 0 ||
         input.slippageBps > 10_000 ||
@@ -510,6 +511,10 @@ export class NativeZecIntentsSwapCoordinator {
       }
       const confidential = input.recipientType === 'CONFIDENTIAL_INTENTS'
       const bonsai = input.fundingSource === 'bonsai'
+      const exactOutputRaw = input.exactOutputRaw
+      if (exactOutputRaw !== undefined && (confidential || bonsai || input.requestId)) {
+        throw new Error('Native ZEC Intents exact output route is invalid')
+      }
       const refund = bonsai ? undefined : parseZcashAddress(input.refundAddress, input.network)
       const shieldedRefund = refund !== undefined && isShieldedRefund(refund.scheme)
       if (
@@ -692,7 +697,7 @@ export class NativeZecIntentsSwapCoordinator {
             referral: input.userAction === 'swap' ? NOIR_SWAP_REFERRAL : NOIR_RECEIVE_REFERRAL,
             originAsset: ZEC_ZCASH_ASSET,
             destinationAsset: input.destination.protocolAssetId,
-            amountRaw: input.amountZats,
+            amountRaw: input.amountZats!,
             signerId: recipient,
             refundTo: input.refundAddress,
             slippageBps: input.slippageBps,
@@ -705,7 +710,7 @@ export class NativeZecIntentsSwapCoordinator {
         assertConfidentialQuoteBinding(confidentialQuote, {
           originAsset: ZEC_ZCASH_ASSET,
           destinationAsset: input.destination.protocolAssetId,
-          amountRaw: input.amountZats,
+          amountRaw: input.amountZats!,
           signerId: recipient,
           refundTo: input.refundAddress,
           recipient,
@@ -719,7 +724,8 @@ export class NativeZecIntentsSwapCoordinator {
         : await fetchQuote({
             originAsset: ZEC_ZCASH_ASSET,
             destinationAsset: input.destination.protocolAssetId,
-            amount: input.amountZats,
+            amount: exactOutputRaw ?? input.amountZats!,
+            ...(exactOutputRaw === undefined ? {} : { swapType: 'EXACT_OUTPUT' as const }),
             refundTo: input.refundAddress,
             recipient,
             slippageTolerance: input.slippageBps,
@@ -735,7 +741,10 @@ export class NativeZecIntentsSwapCoordinator {
         : result?.quoteSuccessResult?.appFeeBps
       const expiresAt = Date.parse(quote.deadline)
       if (
-        quote.amountIn !== input.amountZats ||
+        !AMOUNT_PATTERN.test(quote.amountIn) ||
+        (exactOutputRaw === undefined
+          ? quote.amountIn !== input.amountZats
+          : quote.amountOut !== exactOutputRaw || quote.minAmountOut !== exactOutputRaw) ||
         !AMOUNT_PATTERN.test(quote.amountOut) ||
         !AMOUNT_PATTERN.test(quote.minAmountOut) ||
         !Number.isSafeInteger(expiresAt) ||
@@ -816,8 +825,8 @@ export class NativeZecIntentsSwapCoordinator {
         network: input.network,
         walletId: input.walletId,
         accountId: input.accountId,
-        amountZats: input.amountZats,
-        amountZec: zatsToZec(input.amountZats),
+        amountZats: quote.amountIn,
+        amountZec: zatsToZec(quote.amountIn),
         depositAddress: quote.depositAddress,
         destination,
         destinationBlockchain: token.blockchain,

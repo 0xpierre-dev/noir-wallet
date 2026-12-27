@@ -366,6 +366,90 @@ test.describe('Background EVM dApp handler', () => {
     expect(cancelledSigningCommands).toEqual(['signing-1'])
   })
 
+  test('offers ZEC only when the account cannot make the transfer a site asks for', async () => {
+    const recipient = '0x2222222222222222222222222222222222222222'
+    const token = '0x3333333333333333333333333333333333333333'
+    const from = account.chainAccount.identity.value
+    const transfer = {
+      from,
+      to: token,
+      data: `0xa9059cbb${recipient.slice(2).padStart(64, '0')}${'64'.padStart(64, '0')}`
+    }
+    const quotes = []
+    const paid = []
+    const run = async ({ code, balance = '0', approved = true, transaction = transfer }) => {
+      const approvals = []
+      const state = harness({
+        approval: {
+          async requestExternalApproval(_origin, action, data) {
+            approvals.push({ action, data })
+            return { approved: action !== 'evmZcashPayment' || approved, requestId: 'request' }
+          }
+        },
+        transferController: code && {
+          prepare: async () => {
+            throw new EvmTransactionError(code, 'failed')
+          }
+        },
+        rpc: {
+          call: async () => `0x${BigInt(balance).toString(16).padStart(64, '0')}`,
+          getCode: async address => (address === token ? '0x6000' : '0x')
+        },
+        zcashPayment: {
+          pending: () => null,
+          prepare: async input => {
+            quotes.push(input)
+            return {
+              approvalData: { amountRaw: input.amountRaw },
+              execute: async () => {
+                paid.push(input)
+                return `0x${'77'.repeat(32)}`
+              }
+            }
+          }
+        }
+      })
+      const origin = 'https://dapp.example'
+      await state.handler.request({ method: 'eth_requestAccounts' }, origin, {})
+      const result = state.handler.request(
+        { method: 'eth_sendTransaction', params: [transaction] },
+        origin,
+        {}
+      )
+      return { result, approvals }
+    }
+
+    const short = await run({ code: 'simulation-failed', balance: '99' })
+    expect(await short.result).toBe(`0x${'77'.repeat(32)}`)
+    expect(short.approvals.at(-1)).toMatchObject({
+      action: 'evmZcashPayment',
+      data: { amountRaw: '100' }
+    })
+    expect(paid).toHaveLength(1)
+    expect(paid[0]).toMatchObject({ tokenContract: token, recipient, amountRaw: '100' })
+
+    const noGas = await run({ code: 'insufficient-funds', balance: '100' })
+    await noGas.result
+    expect(paid).toHaveLength(2)
+
+    const declined = await run({ code: 'insufficient-funds', approved: false })
+    await expect(declined.result).rejects.toMatchObject({ code: 4001 })
+    expect(paid).toHaveLength(2)
+    quotes.length = 0
+
+    const covered = await run({ code: 'simulation-failed', balance: '100' })
+    await expect(covered.result).rejects.toThrow('failed')
+    const contract = await run({
+      code: 'insufficient-funds',
+      transaction: { from, to: token, value: '0x64' }
+    })
+    await expect(contract.result).rejects.toMatchObject({ code: -32000 })
+    const affordable = await run({})
+    await affordable.result
+    expect(affordable.approvals.at(-1).action).toBe('evmTransaction')
+    expect(quotes).toHaveLength(0)
+  })
+
   test('returns code 4001 without granting EVM access when the user rejects connection', async () => {
     const state = harness({
       approval: {

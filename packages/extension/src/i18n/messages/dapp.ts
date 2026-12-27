@@ -393,6 +393,19 @@ export const dappMessages = {
     'Shield 수령 요청이 유효하지 않거나 만료되었습니다.',
     'Shield 收款請求無效或已過期。'
   ],
+  payWithZec: ['Pay with ZEC', 'ZEC로 결제', '使用 ZEC 付款'],
+  siteReceives: ['Site receives', '사이트가 받는 금액', '網站收到'],
+  youPayAtMost: ['You pay at most', '최대 결제 금액', '你最多支付'],
+  payWithZecNote: [
+    'Paid from your shielded ZEC. It takes a few minutes: keep the site open. Any ZEC left over comes back to you.',
+    '차폐된 ZEC로 결제합니다. 몇 분 정도 걸리니 사이트를 열어 두세요. 남은 ZEC는 다시 돌아옵니다.',
+    '將以你的隱蔽 ZEC 付款。需要幾分鐘，請保持網站開啟。剩餘的 ZEC 會退還給你。'
+  ],
+  payWithZecExpired: [
+    'This quote is no longer valid. Reject it and pay again from the site.',
+    '이 견적은 더 이상 유효하지 않습니다. 거절한 후 사이트에서 다시 결제하세요.',
+    '此報價已失效。請拒絕並從網站重新付款。'
+  ],
   fundGas: ['Fund gas', '가스비 충전', '補充 Gas 費'],
   fundIncognito: ['Fund Incognito Gas', 'Incognito 가스비 충전', '補充 Incognito Gas 費'],
   gasAdded: ['Incognito Gas added', 'Incognito 가스비 충전 완료', '已補充 Incognito Gas 費'],

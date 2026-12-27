@@ -68,6 +68,7 @@ import {
 } from '@/popup/services/dapp-approval-request'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { EvmGasFundingApproval } from '@/popup/components/dapp/EvmGasFundingApproval'
+import { EvmZcashPaymentApproval } from '@/popup/components/dapp/EvmZcashPaymentApproval'
 import { ShieldDappApproval } from '@/popup/components/dapp/ShieldDappApproval'
 import { TaskAuthorizationApproval } from '@/popup/components/dapp/TaskAuthorizationApproval'
 import { TaskFundingApproval } from '@/popup/components/dapp/TaskFundingApproval'
@@ -991,6 +992,17 @@ export function Approval() {
         isLoading={isLoading}
         onDecision={approved => void handleDecision(approved)}
         onFund={navigate}
+      />
+    )
+  }
+
+  if (action === 'evmZcashPayment') {
+    return (
+      <EvmZcashPaymentApproval
+        data={data}
+        site={site}
+        isLoading={isLoading}
+        onDecision={approved => void handleDecision(approved)}
       />
     )
   }

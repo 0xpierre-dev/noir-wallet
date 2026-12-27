@@ -29,6 +29,7 @@ import {
   parsePersonalSignRequest,
   parseTypedDataV4Request,
   toEip1193ChainId,
+  type ParsedEip1193Transfer,
   type EvmDAppRuntimeMethod
 } from '@/core/dapp/eip1193'
 import { parseChainId } from '@/core/chains/registry'
@@ -47,6 +48,11 @@ import type {
   EvmDAppPrivateTransferPort,
   EvmDAppPrivateTransferPreparation
 } from './evm-dapp-private-transfer'
+import type {
+  EvmDAppZcashPayment,
+  EvmDAppZcashPaymentInput,
+  EvmDAppZcashPaymentPort
+} from './evm-dapp-zcash-payment'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { decodeErc20CalldataRequest } from '@/infrastructure/chains/evm/evm-contract-call-classification'
 import { replaceErc20ApproveAmount } from '@/infrastructure/chains/evm/erc20-approve-amount'
@@ -117,6 +123,7 @@ export interface BackgroundEvmDAppHandlerOptions {
   readonly runActiveOperation: <T>(operation: () => Promise<T>) => Promise<T>
   readonly transferController: BackgroundEvmTransferController | null
   readonly privateTransfer?: EvmDAppPrivateTransferPort
+  readonly zcashPayment?: EvmDAppZcashPaymentPort
   readonly onTransactionSubmitted?: () => Promise<void>
   readonly onSendQueueBlocked?: (reason: EvmDAppSendQueueBlock) => Promise<void>
   readonly operationStore: Readonly<{
@@ -899,6 +906,99 @@ export class BackgroundEvmDAppHandler {
     )
   }
 
+  /** The site's transfer as a ZEC payment, or null when only the EVM account can make it. */
+  private zcashPaymentInput(
+    origin: string,
+    active: ActiveEvmDAppAccount,
+    parsed: ParsedEip1193Transfer
+  ): EvmDAppZcashPaymentInput | null {
+    if (
+      !this.options.zcashPayment ||
+      this.options.network.networkMode !== 'mainnet' ||
+      active.context.keyDomainSource.kind !== 'software' ||
+      (parsed.kind !== 'native-transfer' && parsed.kind !== 'erc20-transfer') ||
+      !('recipient' in parsed.intent)
+    ) {
+      return null
+    }
+    return Object.freeze({
+      origin,
+      scope: Object.freeze({
+        network: this.options.network.networkMode,
+        keyDomainId: active.reference.walletId,
+        accountId: active.reference.accountId
+      }),
+      chainId: this.chainId,
+      tokenContract: parsed.tokenContract ?? null,
+      recipient: parsed.intent.recipient,
+      amountRaw: parsed.intent.amountRaw
+    })
+  }
+
+  private async quoteZcashPayment(
+    input: EvmDAppZcashPaymentInput,
+    active: ActiveEvmDAppAccount,
+    error: unknown
+  ): Promise<EvmDAppZcashPayment | null> {
+    if (!(error instanceof EvmTransactionError)) return null
+    try {
+      if (
+        error.code !== 'insufficient-funds' &&
+        !(error.code === 'simulation-failed' && (await this.lacksToken(input, active.address)))
+      ) {
+        return null
+      }
+      // A contract may refuse coins that do not come with the site's own call.
+      if (
+        input.tokenContract === null &&
+        (await this.options.rpc.getCode(input.recipient)) !== '0x'
+      ) {
+        return null
+      }
+      return (await this.options.zcashPayment?.prepare(input)) ?? null
+    } catch {
+      // No ZEC quote: the site gets the reason its own transfer failed.
+      return null
+    }
+  }
+
+  private async lacksToken(input: EvmDAppZcashPaymentInput, owner: string): Promise<boolean> {
+    if (input.tokenContract === null) return false
+    const balance = await this.options.rpc.call(
+      {
+        to: input.tokenContract,
+        valueRaw: '0',
+        data: `0x70a08231${owner.slice(2).toLowerCase().padStart(64, '0')}`
+      },
+      'latest'
+    )
+    return /^0x[0-9a-fA-F]{64}$/.test(balance) && BigInt(balance) < BigInt(input.amountRaw)
+  }
+
+  private async payWithZcash(
+    origin: string,
+    tabInfo: EvmDAppTabInfo,
+    active: ActiveEvmDAppAccount,
+    payment: EvmDAppZcashPayment
+  ): Promise<string> {
+    const decision = await this.options.approval.requestExternalApproval(
+      origin,
+      'evmZcashPayment',
+      {
+        chainName: this.options.network.displayName,
+        iconChain: this.options.network.iconChain,
+        ...payment.approvalData,
+        ...dappApprovalMetadata(tabInfo)
+      }
+    )
+    if (!decision.approved) {
+      throw new Eip1193ProviderError(4001, 'User rejected the ZEC payment.')
+    }
+    await this.requireUnchangedExecutionIdentity(origin, active)
+    await tabInfo.sourceDocument?.check()
+    return payment.execute()
+  }
+
   private async sendTransaction(
     params: readonly unknown[] | undefined,
     origin: string,
@@ -957,6 +1057,10 @@ export class BackgroundEvmDAppHandler {
         return recovered
       }
     }
+    const zcashPaymentInput = this.zcashPaymentInput(origin, active, parsed)
+    const pendingPayment =
+      zcashPaymentInput && this.options.zcashPayment?.pending(zcashPaymentInput)
+    if (pendingPayment) return pendingPayment
     const executionAccount =
       active.executionMode === 'private'
         ? Object.freeze({
@@ -980,6 +1084,9 @@ export class BackgroundEvmDAppHandler {
         prepared = await prepareTransaction()
         break
       } catch (error) {
+        const payment =
+          zcashPaymentInput && (await this.quoteZcashPayment(zcashPaymentInput, active, error))
+        if (payment) return this.payWithZcash(origin, tabInfo, active, payment)
         const funding = error instanceof EvmTransactionError ? error.insufficientFunds : undefined
         if (
           active.executionMode !== 'private' ||
