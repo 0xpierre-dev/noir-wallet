@@ -18,6 +18,7 @@ export interface TaskZcashAccount {
   readonly accountKey: string
   // Where 1Click refunds ZEC it cannot swap: the account's own shielded address.
   readonly shieldedAddress: string
+  readonly transparentAddress: string
 }
 
 export interface TaskZcashFee {
@@ -39,12 +40,16 @@ export interface TaskZcashFundingDeps {
     input: Parameters<TaskZcashFundingCoordinator['prepare']>[0]
   ) => Promise<NativeZecIntentsSwapReview>
   readonly getSwap: (quoteId: string) => Promise<NativeZecIntentsSwapReview>
-  // The fee for sending this much shielded ZEC to this address, at the standard tier.
+  // Whether a transaction already took this quote.
+  readonly wasClaimed: (quoteId: string) => Promise<boolean>
+  // The fee for sending this much ZEC to this address, at the standard tier.
   readonly estimateFee: (
     account: TaskZcashAccount,
     to: string,
-    amountZats: string
+    amountZats: string,
+    source: ZcashPaymentSource
   ) => Promise<TaskZcashFee>
+  readonly readBalances: (account: TaskZcashAccount) => ZcashBalances
   // Records the pending swap in the account's activity; resolves with its transaction id.
   readonly addTransaction: (
     account: TaskZcashAccount,
@@ -81,20 +86,45 @@ type TaskZcashFundingCoordinator = {
     destination: { chainId: string; assetId: string; protocolAssetId: string; recipient: string }
     refundAddress: string
     recipientType: 'DESTINATION_CHAIN'
-    fundingSource: 'shielded'
+    fundingSource: ZcashPaymentSource
     slippageBps: number
   }): Promise<NativeZecIntentsSwapReview>
 }
 
+export type ZcashPaymentSource = 'shielded' | 'transparent'
+
+/** ZEC that can be spent now from each source, in zatoshi. */
+export type ZcashBalances = Readonly<Record<ZcashPaymentSource, string>>
+
+export class InsufficientZecError extends Error {
+  constructor(readonly requiredZats: string) {
+    super('Not enough ZEC for this payment')
+    this.name = 'InsufficientZecError'
+  }
+}
+
+/** The send failed before anything reached the Zcash network. */
+export class ZecNotSentError extends Error {}
+
+/** Task funding, plus what a payment chosen by the user needs. */
+export interface ZcashFundingPort extends TaskFundingZcashPort {
+  quote(
+    input: Parameters<TaskFundingZcashPort['quote']>[0] & Readonly<{ source?: ZcashPaymentSource }>
+  ): Promise<TaskFundingZcashQuote>
+  balances(scope: ZcashFundingScope): Promise<ZcashBalances>
+  // Whether the quoted ZEC was handed over for broadcast.
+  wasSent(scope: ZcashFundingScope, quoteId: string): Promise<boolean>
+}
+
 const NOT_SENT =
-  'The Zcash transaction was not sent. Check that your shielded ZEC is synced and covers the amount and the fee.'
+  'The Zcash transaction was not sent. Check that your ZEC is synced and covers the amount and the fee.'
 
 /**
  * Pays task addresses from the active account's shielded ZEC: a 1Click swap into the task chain's
  * native coin, sent straight to the address. The send goes through the wallet's own background
  * Zcash send, so it shows in the account's activity like a swap from the Swap page.
  */
-export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): TaskFundingZcashPort {
+export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): ZcashFundingPort {
   const now = deps.now ?? Date.now
   // The fee each quote was shown with, so the send never pays more than the user approved.
   const fees = new Map<string, TaskZcashFee>()
@@ -114,9 +144,25 @@ export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): TaskFund
     return account
   }
 
+  const quoteFee = async (
+    account: TaskZcashAccount,
+    review: NativeZecIntentsSwapReview,
+    source: ZcashPaymentSource
+  ) => {
+    try {
+      return await deps.estimateFee(account, review.depositAddress, review.amountZats, source)
+    } catch (error) {
+      if (BigInt(deps.readBalances(account)[source]) <= BigInt(review.amountZats)) {
+        throw new InsufficientZecError(review.amountZats)
+      }
+      throw error
+    }
+  }
+
   return {
     async quote(input): Promise<TaskFundingZcashQuote> {
       const account = await requireAccount(input.scope)
+      const source = input.source ?? 'shielded'
       const destination: TaskFundingAsset = input.destination
       const review = await deps.prepareSwap({
         network: account.network,
@@ -131,9 +177,9 @@ export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): TaskFund
           protocolAssetId: destination.protocolAssetId,
           recipient: input.recipient
         },
-        refundAddress: account.shieldedAddress,
+        refundAddress: source === 'shielded' ? account.shieldedAddress : account.transparentAddress,
         recipientType: 'DESTINATION_CHAIN',
-        fundingSource: 'shielded',
+        fundingSource: source,
         slippageBps: input.slippageBps
       })
       if (
@@ -146,7 +192,7 @@ export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): TaskFund
       ) {
         throw new Error('Zcash funding quote does not match the request')
       }
-      const fee = await deps.estimateFee(account, review.depositAddress, review.amountZats)
+      const fee = await quoteFee(account, review, source)
       fees.set(review.quoteId, fee)
       return Object.freeze({
         quoteId: review.quoteId,
@@ -166,11 +212,13 @@ export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): TaskFund
       const review = await deps.getSwap(quoteId)
       if (review.expiresAt <= now())
         throw new Error('The Zcash funding quote expired; review it again')
+      const source: ZcashPaymentSource =
+        review.fundingSource === 'transparent' ? 'transparent' : 'shielded'
       // A fee quote lives a short while; a fresh one may not cost more than the one approved.
       const fee =
         approved.expiresAt > now()
           ? approved
-          : await deps.estimateFee(account, review.depositAddress, review.amountZats)
+          : await deps.estimateFee(account, review.depositAddress, review.amountZats, source)
       if (BigInt(fee.feeZats) > BigInt(approved.feeZats)) {
         throw new Error('The Zcash network fee went up; review the funding again')
       }
@@ -187,7 +235,7 @@ export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): TaskFund
             to: review.depositAddress,
             amount: review.amountZec,
             memo: '',
-            fundingSource: 'shielded'
+            fundingSource: source
           },
           fee
         )
@@ -197,7 +245,7 @@ export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): TaskFund
       const result = completion as TaskZcashCompletion | null
       // A send still settling may have gone out; only a known failure means nothing moved.
       if (result && !result.txHash && !result.completionPending) {
-        throw new Error(result.error ? `${NOT_SENT} ${result.error}` : NOT_SENT)
+        throw new ZecNotSentError(result.error ? `${NOT_SENT} ${result.error}` : NOT_SENT)
       }
     },
 
@@ -217,10 +265,20 @@ export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): TaskFund
       return Object.freeze({
         state,
         expiresAt: review.expiresAt,
+        ...(status?.status === 'PROCESSING' ? { swapping: true as const } : {}),
         ...(destinationHash && /^0x[0-9a-fA-F]{64}$/.test(destinationHash)
           ? { destinationHash: destinationHash.toLowerCase() }
           : {})
       })
+    },
+
+    async balances(scope) {
+      return deps.readBalances(await requireAccount(scope))
+    },
+
+    async wasSent(scope, quoteId) {
+      await requireAccount(scope)
+      return deps.wasClaimed(quoteId)
     }
   }
 }

@@ -379,6 +379,10 @@ function installBridge() {
       respond(consumeToken(message.chainId, message.method) ? window.location.origin : null)
       return
     }
+    if (message?.type === 'NOIR_PAGE_CHECK') {
+      respond(true)
+      return
+    }
     if (message?.type === 'NOIR_DOCUMENT_CHECK' && embedded) {
       respond(window.location.ancestorOrigins[0])
       return

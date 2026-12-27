@@ -80,6 +80,7 @@ import {
   resolveHomePortfolioTotalStatus
 } from '../services/home-asset-breakdown'
 import { buildShieldActionPath, selectShieldActions } from '../services/shield-action-selection'
+import { needsSiteFunds } from '../services/site-zec-funding'
 import { canSwapNativeShieldZec } from '../services/shield-swap-zec-sources'
 import { getPrivateTransferChainIds } from '../services/private-balance-transfer'
 import { prewarmInitialSwapCatalog } from '../services/swap-catalog-loading'
@@ -515,6 +516,12 @@ export function Home({
     query.set('balanceDomain', assetDomain)
     navigate.navigate(`/swap?${query.toString()}`)
   }
+  const canAddSiteFunds = (chainId: string) =>
+    canSwapNativeZec &&
+    !hardwareWallet &&
+    dappExecutionMode.state?.mode !== 'private' &&
+    Number(getFundingBalance(currentZcashBalance, 'shielded').available) > 0 &&
+    needsSiteFunds(multichainPortfolio, currentNetwork, chainId)
   const activityFilterAssetId = new URLSearchParams(location.search).get('assetId') || null
   const activityFilterAsset = activityFilterAssetId
     ? multichainPortfolio?.assets.find(asset => asset.asset.id === activityFilterAssetId)
@@ -1193,6 +1200,7 @@ export function Home({
           executionMode={hardwareWallet ? 'main' : (dappExecutionMode.state?.mode ?? null)}
           darkPalette={darkDAppBar}
           modeControl={dappModeControl}
+          canAddFunds={canAddSiteFunds}
           onManage={handleDAppClick}
           onDisconnect={disconnectDApp}
         />

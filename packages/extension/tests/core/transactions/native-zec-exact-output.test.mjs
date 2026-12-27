@@ -25,7 +25,7 @@ test('an exact output quote sets the ZEC to send and delivers the amount asked f
   const assetId = 'eip155:56/slip44:714'
   const protocolAssetId = 'nep141:bnb.omdep.near'
   const refundAddress = `u1${'q'.repeat(55)}`
-  const depositAddress = `t1${'B'.repeat(33)}`
+  const depositAddress = () => `t1${String.fromCharCode(68 + requests.length).repeat(33)}`
   const exactOutputRaw = '30000000000000000'
   const values = new Map()
   const requests = []
@@ -77,7 +77,7 @@ test('an exact output quote sets the ZEC to send and delivers the amount asked f
         amountOut: delivered,
         amountOutFormatted: '0.03',
         minAmountOut: delivered,
-        depositAddress,
+        depositAddress: depositAddress(),
         deadline: quoteRequest.deadline
       }
     })
@@ -89,16 +89,16 @@ test('an exact output quote sets the ZEC to send and delivers the amount asked f
       evmNetworks: BUILTIN_EVM_NETWORKS.mainnet,
       assetMappings: [{ assetId, protocolAssetId }],
       isUnlocked: async () => true,
-      resolveOneClickViewer: async () => ({
+      resolveOneClickViewer: async (_scope, refundTo, source) => ({
         chainFamily: 'zcash',
-        walletAddress: `t1${'D'.repeat(33)}`,
-        signingMode: 'derived'
+        walletAddress: source === 'transparent' ? refundTo : `t1${'D'.repeat(33)}`,
+        signingMode: source === 'transparent' ? 'transparent' : 'derived'
       }),
       getActiveAccount: () => ({
         network: 'mainnet',
         walletId: 'wallet-one',
         accountId: 'account-one',
-        refundAddresses: [refundAddress]
+        refundAddresses: [refundAddress, `t1${'C'.repeat(33)}`]
       })
     })
     const request = {
@@ -119,6 +119,30 @@ test('an exact output quote sets the ZEC to send and delivers the amount asked f
       amountZec: '0.01763272',
       minimumOutputRaw: exactOutputRaw
     })
+
+    const refundTransparent = `t1${'C'.repeat(33)}`
+    const transparent = await coordinator.prepare({
+      ...request,
+      fundingSource: 'transparent',
+      refundAddress: refundTransparent
+    })
+    expect(requests.at(-1)).toMatchObject({ refundTo: refundTransparent })
+    const spend = {
+      walletId: 'wallet-one',
+      accountId: 'account-one',
+      transactionId: 'transaction-one',
+      binding: transparent.quoteBinding,
+      to: transparent.depositAddress,
+      amount: transparent.amountZec
+    }
+    await expect(coordinator.claimSpend({ ...spend, fundingSource: 'shielded' })).rejects.toThrow(
+      'changed'
+    )
+    await coordinator.claimSpend({ ...spend, fundingSource: 'transparent' })
+    await expect(coordinator.prepare({ ...request, fundingSource: 'transparent' })).rejects.toThrow(
+      'route is invalid'
+    )
+
     delivered = '29999999999999999'
     await expect(coordinator.prepare(request)).rejects.toThrow('quote changed its amount')
     await expect(coordinator.prepare({ ...request, amountZats: '1' })).rejects.toThrow('invalid')

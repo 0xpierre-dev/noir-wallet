@@ -17,6 +17,7 @@ export interface DAppTabInfo {
   readonly signal?: AbortSignal
   readonly access?: DappAccess
   readonly sourceDocument?: DappDocument
+  readonly isPageOpen?: () => Promise<boolean>
   readonly windowId?: number
   readonly title?: string
   readonly favIconUrl?: string
@@ -46,6 +47,19 @@ export function getDappSender(sender: chrome.runtime.MessageSender) {
   } catch {
     return null
   }
+}
+
+/** Whether the page that sent a request is still there to hear the answer. */
+export async function isRequestingPageOpen({
+  tab,
+  frameId,
+  documentId
+}: chrome.runtime.MessageSender): Promise<boolean> {
+  if (tab?.id === undefined || !documentId) return false
+  const answer: unknown = await chrome.tabs
+    .sendMessage(tab.id, { type: 'NOIR_PAGE_CHECK' }, { documentId, frameId })
+    .catch(() => null)
+  return answer === true
 }
 
 const expired = () => new Error('The requesting page changed. Try again.')

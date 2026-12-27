@@ -7,6 +7,8 @@ import {
   presentDAppPermissions,
   resolveDAppFooterPalette
 } from '@/popup/services/dapp-connection-presentation'
+import { SITE_ZEC_FUNDING_USD, type SiteZecFundingRequest } from '@/config/site-zec-funding'
+import { addSiteFundsWithZec } from '@/popup/services/site-zec-funding'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { ChainIcon } from '../common/ChainIcon'
@@ -26,6 +28,7 @@ export function ConnectedDAppBar({
   executionMode,
   darkPalette = false,
   modeControl,
+  canAddFunds,
   onManage,
   onDisconnect
 }: {
@@ -34,11 +37,14 @@ export function ConnectedDAppBar({
   readonly executionMode: DAppExecutionMode | null
   readonly darkPalette?: boolean
   readonly modeControl?: DAppAddressModeControl
+  // Whether to offer ZEC for the site's network.
+  readonly canAddFunds?: (chainId: string) => boolean
   readonly onManage: () => void
   readonly onDisconnect: (origin: string) => Promise<void>
 }) {
   const { t } = useTranslation()
   const [disconnecting, setDisconnecting] = useState(false)
+  const [siteNetwork, setSiteNetwork] = useState<SiteNetwork | null>(null)
   const network = useWalletStore(state => state.currentNetwork)
   const endpointSettings = useSettingsStore(state => state.chainEndpointSettings)
   const permissions = presentDAppPermissions(dapp, { network, endpointSettings, account })
@@ -46,7 +52,18 @@ export function ConnectedDAppBar({
     permission => permission.chainId === 'evm' || permission.chainId.startsWith('eip155:')
   )
   const walletPalette = resolveDAppFooterPalette(darkPalette, hasEvm ? executionMode : null)
-  return (
+  const [addingFunds, setAddingFunds] = useState(false)
+  const addFunds = async (chainId: string, usd: SiteZecFundingRequest['usd']) => {
+    setAddingFunds(true)
+    try {
+      await addSiteFundsWithZec({ origin: dapp.origin, chainId, usd })
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('dapp.addFundsFailed'))
+    } finally {
+      setAddingFunds(false)
+    }
+  }
+  const bar = (
     <footer
       aria-label={t('dapp.currentConnection')}
       data-wallet-palette={walletPalette}
@@ -76,6 +93,7 @@ export function ConnectedDAppBar({
           key={`${dapp.origin}:${account?.walletId}:${account?.accountId}`}
           origin={dapp.origin}
           account={account}
+          onNetwork={setSiteNetwork}
         />
       ) : (
         permissions.length > 0 && (
@@ -126,14 +144,48 @@ export function ConnectedDAppBar({
       </button>
     </footer>
   )
+  return (
+    <>
+      {hasEvm && siteNetwork && canAddFunds?.(siteNetwork.chainId) && (
+        <div
+          role="group"
+          aria-label={t('dapp.addFundsWithZec', { network: siteNetwork.displayName })}
+          className="relative z-10 flex h-11 shrink-0 items-center gap-2 border-t border-border bg-background px-4"
+        >
+          <span className="min-w-0 flex-1 truncate text-xs text-muted">
+            {t('dapp.addFundsWithZec', { network: siteNetwork.displayName })}
+          </span>
+          {SITE_ZEC_FUNDING_USD.map(usd => (
+            <button
+              key={usd}
+              type="button"
+              disabled={addingFunds}
+              onClick={() => void addFunds(siteNetwork.chainId, usd)}
+              className="wallet-interactive h-7 shrink-0 rounded-full border border-border px-3 text-xs font-medium tabular-nums text-primary hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50"
+            >
+              ${usd}
+            </button>
+          ))}
+        </div>
+      )}
+      {bar}
+    </>
+  )
+}
+
+interface SiteNetwork {
+  readonly chainId: string
+  readonly displayName: string
 }
 
 function DAppNetworkSelector({
   origin,
-  account
+  account,
+  onNetwork
 }: {
   readonly origin: string
   readonly account: AccountRef | null
+  readonly onNetwork: (network: SiteNetwork | null) => void
 }) {
   const { t } = useTranslation()
   const [state, setState] = useState<CurrentDAppEvmNetworkState | null>(null)
@@ -180,6 +232,7 @@ function DAppNetworkSelector({
   }, [refresh])
 
   const active = state?.options.find(option => option.chainId === state.activeChainId)
+  useEffect(() => onNetwork(active ?? null), [active, onNetwork])
   const options: readonly ChainSelectorOption[] =
     state?.options.map(option => ({
       id: option.chainId,

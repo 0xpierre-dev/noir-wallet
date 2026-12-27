@@ -1000,8 +1000,11 @@ export function Approval() {
     return (
       <EvmZcashPaymentApproval
         data={data}
+        requestId={requestId}
         site={site}
         isLoading={isLoading}
+        updateError={privacyUpdateError}
+        onSourceChange={handleEvmTransferPrivacyChange}
         onDecision={approved => void handleDecision(approved)}
       />
     )

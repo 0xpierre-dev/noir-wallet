@@ -394,18 +394,67 @@ export const dappMessages = {
     'Shield 收款請求無效或已過期。'
   ],
   payWithZec: ['Pay with ZEC', 'ZEC로 결제', '使用 ZEC 付款'],
+  payFrom: ['Pay from', '결제 출처', '付款來源'],
+  shieldedZec: ['Shielded', '차폐', '隱蔽'],
+  transparentZec: ['Transparent', '투명', '透明'],
   siteReceives: ['Site receives', '사이트가 받는 금액', '網站收到'],
+  accountReceives: ['Your account receives', '내 계정이 받는 금액', '你的帳戶收到'],
   youPayAtMost: ['You pay at most', '최대 결제 금액', '你最多支付'],
   payWithZecNote: [
-    'Paid from your shielded ZEC. It takes a few minutes: keep the site open. Any ZEC left over comes back to you.',
-    '차폐된 ZEC로 결제합니다. 몇 분 정도 걸리니 사이트를 열어 두세요. 남은 ZEC는 다시 돌아옵니다.',
-    '將以你的隱蔽 ZEC 付款。需要幾分鐘，請保持網站開啟。剩餘的 ZEC 會退還給你。'
+    'Arrives in a few minutes. Keep the site open. ZEC left over comes back to you.',
+    '몇 분 안에 도착합니다. 사이트를 열어 두세요. 남은 ZEC는 다시 돌아옵니다.',
+    '數分鐘內到帳。請保持網站開啟。剩餘的 ZEC 會退還給你。'
+  ],
+  fundingNote: [
+    'These coins go to your own account. The site is not paid yet.',
+    '이 코인은 내 계정으로 들어옵니다. 아직 사이트에 결제되지 않습니다.',
+    '這些資金會進入你自己的帳戶，尚未支付給網站。'
+  ],
+  transparentPaymentNote: [
+    'Transparent ZEC shows your address and this payment on the Zcash blockchain.',
+    '투명 ZEC는 Zcash 블록체인에 내 주소와 이 결제를 공개합니다.',
+    '透明 ZEC 會在 Zcash 區塊鏈上公開你的地址與這筆付款。'
+  ],
+  notEnoughZec: [
+    'You need {amount} ZEC plus the fee.',
+    '{amount} ZEC와 수수료가 필요합니다.',
+    '需要 {amount} ZEC 及手續費。'
   ],
   payWithZecExpired: [
     'This quote is no longer valid. Reject it and pay again from the site.',
     '이 견적은 더 이상 유효하지 않습니다. 거절한 후 사이트에서 다시 결제하세요.',
     '此報價已失效。請拒絕並從網站重新付款。'
   ],
+  paymentOnItsWay: ['Payment on its way', '결제 진행 중', '付款進行中'],
+  paymentDelivered: ['Payment delivered', '결제 완료', '付款已送達'],
+  paymentStopped: ['Payment stopped', '결제 중단됨', '付款已中止'],
+  paymentStoppedNote: [
+    'The site was not paid. Open Activity to follow the refund.',
+    '사이트에 결제되지 않았습니다. 활동에서 환불을 확인하세요.',
+    '網站未收到付款。請開啟活動紀錄追蹤退款。'
+  ],
+  paymentKeepOpen: [
+    'You can close this window, but keep the site open.',
+    '이 창은 닫아도 되지만 사이트는 열어 두세요.',
+    '你可以關閉此視窗，但請保持網站開啟。'
+  ],
+  zecSent: ['ZEC sent', 'ZEC 전송됨', '已送出 ZEC'],
+  zcashConfirms: ['Zcash confirms it', 'Zcash에서 확인', 'Zcash 確認'],
+  sitePaid: ['Site paid', '사이트에 결제됨', '網站已收款'],
+  accountFunded: ['Account funded', '계정에 입금됨', '帳戶已入金'],
+  stepDone: ['Done', '완료', '完成'],
+  stepActive: ['In progress', '진행 중', '進行中'],
+  stepStopped: ['Stopped', '중단됨', '已中止'],
+  alreadyPaid: ['Already paid', '이미 결제됨', '已付款'],
+  alreadyPaidNote: [
+    'You made this payment while the site was closed. Use it for this purchase, or pay for a new one.',
+    '사이트가 닫혀 있는 동안 이미 결제했습니다. 이 구매에 사용하거나 새 구매를 결제하세요.',
+    '你在網站關閉期間已完成此付款。可用於此次購買，或為新購買付款。'
+  ],
+  usePayment: ['Use payment', '이 결제 사용', '使用此付款'],
+  newPurchase: ['New purchase', '새 구매', '新購買'],
+  addFundsWithZec: ['Fund {network} with ZEC', 'ZEC로 {network} 충전', '用 ZEC 儲值 {network}'],
+  addFundsFailed: ['ZEC could not be added', 'ZEC를 추가할 수 없습니다', '無法加入 ZEC'],
   fundGas: ['Fund gas', '가스비 충전', '補充 Gas 費'],
   fundIncognito: ['Fund Incognito Gas', 'Incognito 가스비 충전', '補充 Incognito Gas 費'],
   gasAdded: ['Incognito Gas added', 'Incognito 가스비 충전 완료', '已補充 Incognito Gas 費'],

@@ -212,9 +212,28 @@ button {
   filter: brightness(0.95);
 }
 
+/* A payment on its way from one asset to another. */
+.payment-route {
+  stroke-dasharray: 2 7;
+}
+
+.payment-route[data-moving='true'] {
+  animation: payment-route 900ms linear infinite;
+}
+
+@keyframes payment-route {
+  to {
+    stroke-dashoffset: -18;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .wallet-interactive {
     transition: none;
+  }
+
+  .payment-route[data-moving='true'] {
+    animation: none;
   }
 }
 

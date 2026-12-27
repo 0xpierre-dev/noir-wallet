@@ -5,6 +5,14 @@ import {
   createEvmDAppZcashPaymentPort,
   resolveZcashPaymentAsset
 } from '../../../src/background/evm-dapp-zcash-payment.ts'
+import {
+  ChromeZcashPaymentStore,
+  zcashPaymentStorageKey
+} from '../../../src/background/evm-dapp-zcash-payment-store.ts'
+import {
+  InsufficientZecError,
+  ZecNotSentError
+} from '../../../src/background/task-zcash-funding.ts'
 import { BUILTIN_EVM_NETWORKS } from '../../../src/config/networks.ts'
 
 const USDT = '0x55d398326f99059ff775485246999027b3197955'
@@ -29,6 +37,7 @@ const tokens = [
 const resolveAsset = (chainId, contract) =>
   resolveZcashPaymentAsset(tokens, BUILTIN_EVM_NETWORKS.mainnet, chainId, contract)
 const input = {
+  purpose: 'payment',
   origin: 'https://shop.example',
   scope: { network: 'mainnet', keyDomainId: 'wallet-1', accountId: 'account-1' },
   chainId: 'eip155:56',
@@ -37,16 +46,48 @@ const input = {
   amountRaw: '20000000000000000000'
 }
 
-function harness(states) {
+let storage
+test.beforeEach(() => {
+  storage = new Map()
+  globalThis.chrome = {
+    storage: {
+      local: {
+        async get(key) {
+          return storage.has(key) ? { [key]: structuredClone(storage.get(key)) } : {}
+        },
+        async set(values) {
+          for (const [key, value] of Object.entries(values)) storage.set(key, value)
+        },
+        async remove(keys) {
+          for (const key of [keys].flat()) storage.delete(key)
+        }
+      }
+    }
+  }
+})
+test.afterEach(() => {
+  delete globalThis.chrome
+})
+
+// A new harness over the same storage is the browser starting again.
+function harness(
+  states,
+  { balances = { shielded: '9000000', transparent: '9000000' }, send, claimed = () => true } = {}
+) {
   const quotes = []
   const sent = []
   const port = createEvmDAppZcashPaymentPort({
     resolveAsset,
+    readPrice: async assetId => (assetId === 'nep141:bnb.omdep.near' ? 800 : null),
+    store: new ChromeZcashPaymentStore(),
     pollMs: 1,
     waitMs: 200,
     zcash: {
+      balances: async () => balances,
+      wasSent: async (_scope, quoteId) => claimed(quoteId),
       async quote(request) {
         quotes.push(request)
+        if (BigInt(balances[request.source]) < 2_524_992n) throw new InsufficientZecError('2509992')
         return {
           quoteId: `quote-${quotes.length}`,
           amountRaw: '2509992',
@@ -57,19 +98,22 @@ function harness(states) {
         }
       },
       async send(_scope, quoteId) {
+        await send?.()
         sent.push(quoteId)
       },
       async status() {
         const next = states.length > 1 ? states.shift() : states[0]
         if (next instanceof Error) throw next
-        return next
+        return { expiresAt: Date.now() + 60_000, ...next }
       }
     }
   })
   return { port, quotes, sent }
 }
 
-test.describe('Site payments from shielded ZEC', () => {
+const paid = { state: 'success', destinationHash: HASH }
+
+test.describe('Site payments from ZEC', () => {
   test('pays the live asset, never a retired duplicate of the same contract', () => {
     expect(resolveAsset('eip155:56', USDT.toUpperCase().replace('0X', '0x'))).toMatchObject({
       assetId: `eip155:56/erc20:${USDT}`,
@@ -87,35 +131,162 @@ test.describe('Site payments from shielded ZEC', () => {
     const { port, quotes, sent } = harness([
       { state: 'pending' },
       new Error('offline'),
+      { state: 'pending', swapping: true },
       { state: 'success' },
-      { state: 'success', destinationHash: HASH }
+      paid
     ])
     const payment = await port.prepare(input)
     expect(quotes[0]).toMatchObject({
       recipient: input.recipient,
       exactOutputRaw: input.amountRaw,
-      destination: { symbol: 'USDT' }
+      destination: { symbol: 'USDT' },
+      source: 'shielded'
     })
     expect(sent).toEqual([])
-    expect(await payment.execute()).toBe(HASH)
+    await payment.send(payment.approvalData().quoteId)
     expect(sent).toEqual(['quote-1'])
-    expect(port.pending(input)).toBeNull()
+    expect(await payment.close()).toBe(true)
+    expect(await payment.settle()).toBe(HASH)
+    expect(storage.get(payment.approvalData().progressKey)).toMatchObject({ phase: 'delivered' })
+    await port.answered(input)
+    expect(await port.resume(input)).toBeNull()
   })
 
-  test('joins a payment already on its way instead of paying again', async () => {
-    const { port } = harness([{ state: 'pending' }, { state: 'success', destinationHash: HASH }])
+  test('sends only the quote on screen, once, and never after the window closed', async () => {
+    const { port, sent } = harness([paid])
     const payment = await port.prepare(input)
-    const running = payment.execute()
-    expect(port.pending({ ...input, amountRaw: '1' })).toBeNull()
-    expect(port.pending({ ...input, origin: 'https://other.example' })).toBeNull()
-    expect(await port.pending(input)).toBe(HASH)
-    await running
+    const first = payment.approvalData().quoteId
+    await payment.select('transparent')
+    expect(payment.approvalData()).toMatchObject({ source: 'transparent' })
+    await expect(payment.send(first)).rejects.toThrow('changed')
+    const { quoteId } = payment.approvalData()
+    const twice = await Promise.allSettled([payment.send(quoteId), payment.send(quoteId)])
+    expect(twice.map(result => result.status)).toEqual(['fulfilled', 'rejected'])
+    expect(sent).toEqual([quoteId])
+
+    const closed = await port.prepare({ ...input, amountRaw: '5' })
+    await expect(port.prepare({ ...input, amountRaw: '5' })).rejects.toMatchObject({ code: -32002 })
+    expect(await closed.close()).toBe(false)
+    await expect(closed.send(closed.approvalData().quoteId)).rejects.toThrow('changed')
+    expect(sent).toHaveLength(1)
   })
 
-  test('tells the site when the ZEC is refunded or still on its way', async () => {
-    const refunded = await harness([{ state: 'refunded' }]).port.prepare(input)
-    await expect(refunded.execute()).rejects.toMatchObject({ code: -32000 })
-    const slow = await harness([{ state: 'pending' }]).port.prepare(input)
-    await expect(slow.execute()).rejects.toThrow('still on its way')
+  test('a window that closes while the ZEC leaves still counts as paid', async () => {
+    let release
+    const { port } = harness([paid], { send: () => new Promise(resolve => (release = resolve)) })
+    const payment = await port.prepare(input)
+    const sending = payment.send(payment.approvalData().quoteId)
+    const closing = payment.close()
+    await expect.poll(() => typeof release).toBe('function')
+    release()
+    expect(await closing).toBe(true)
+    await sending
+    expect(await payment.settle()).toBe(HASH)
+  })
+
+  test('forgets a payment only when it is certain that no ZEC left', async () => {
+    const failed = harness([paid], {
+      send: () => Promise.reject(new ZecNotSentError('not sent'))
+    })
+    const payment = await failed.port.prepare(input)
+    await expect(payment.send(payment.approvalData().quoteId)).rejects.toThrow('not sent')
+    expect(await payment.close()).toBe(false)
+    expect(await failed.port.resume(input)).toBeNull()
+
+    const unclear = harness([paid], { send: () => Promise.reject(new Error('offline')) })
+    const uncertain = await unclear.port.prepare(input)
+    await uncertain.send(uncertain.approvalData().quoteId)
+    expect(await uncertain.close()).toBe(true)
+    expect(await uncertain.settle()).toBe(HASH)
+  })
+
+  test('finds a payment again after the browser closed instead of paying twice', async () => {
+    const before = harness([{ state: 'pending' }])
+    const payment = await before.port.prepare(input)
+    await payment.send(payment.approvalData().quoteId)
+    await payment.close()
+
+    // Two requests at once: the second may have looked before the first was paid.
+    await expect(before.port.prepare(input)).rejects.toMatchObject({ code: -32002 })
+
+    const after = harness([{ state: 'pending' }, paid])
+    expect(await after.port.resume({ ...input, amountRaw: '1' })).toBeNull()
+    expect(await after.port.resume({ ...input, origin: 'https://other.example' })).toBeNull()
+    const pending = await after.port.resume(input)
+    expect(pending.state).toBe('pending')
+    expect(await pending.settle()).toBe(HASH)
+    expect(await harness([paid]).port.resume(input)).toMatchObject({
+      state: 'delivered',
+      destinationHash: HASH
+    })
+    expect(after.sent).toEqual([])
+  })
+
+  test('a browser that closed before the ZEC left has nothing to resume', async () => {
+    const before = harness([paid], { send: () => new Promise(() => {}) })
+    const payment = await before.port.prepare(input)
+    void payment.send(payment.approvalData().quoteId)
+    const key = payment.approvalData().progressKey
+    await expect.poll(() => storage.get(key)?.phase).toBe('sending')
+    expect(await harness([paid], { claimed: () => false }).port.resume(input)).toBeNull()
+    expect(storage.has(key)).toBe(false)
+  })
+
+  test('tells the site when the ZEC is refunded, never arrived or is still on its way', async () => {
+    const run = async (state, amountRaw) => {
+      const { port } = harness([state])
+      const payment = await port.prepare({ ...input, amountRaw })
+      await payment.send(payment.approvalData().quoteId)
+      await payment.close()
+      return payment.settle()
+    }
+    await expect(run({ state: 'refunded' }, '1')).rejects.toMatchObject({ code: -32000 })
+    await expect(run({ state: 'pending', expiresAt: 0 }, '2')).rejects.toThrow('did not go through')
+    await expect(run({ state: 'pending' }, '3')).rejects.toThrow('still on its way')
+  })
+
+  test('picks a source that can pay, and says how much is missing when none can', async () => {
+    const transparent = harness([paid], { balances: { shielded: '10', transparent: '9000000' } })
+    const payment = await transparent.port.prepare(input)
+    expect(payment.approvalData()).toMatchObject({ source: 'transparent', quoteId: 'quote-2' })
+    await payment.close()
+
+    const short = harness([paid], { balances: { shielded: '10', transparent: '0' } })
+    const unpayable = await short.port.prepare(input)
+    expect(unpayable.approvalData()).toMatchObject({ source: 'shielded', amountZats: '2509992' })
+    expect(unpayable.approvalData().quoteId).toBeUndefined()
+    await expect(unpayable.send(undefined)).rejects.toThrow()
+    await unpayable.close()
+
+    const empty = harness([paid], { balances: { shielded: '0', transparent: '0' } })
+    expect(await empty.port.prepare(input)).toBeNull()
+  })
+
+  test('tops up an account with an amount worth sending, once however gas moves', async () => {
+    const { port, quotes } = harness([{ state: 'pending' }])
+    expect(await port.fundingAmountRaw('eip155:56', 20)).toBe('25000000000000000')
+    expect(await port.fundingAmountRaw('eip155:1', 20)).toBeNull()
+    const funding = { ...input, purpose: 'funding', tokenContract: null, amountRaw: '1000' }
+    const payment = await port.prepare(funding)
+    expect(quotes[0].exactOutputRaw).toBe('2500000000000000')
+    await payment.send(payment.approvalData().quoteId)
+    await payment.close()
+    expect(await port.resume({ ...funding, amountRaw: '1001' })).toMatchObject({ state: 'pending' })
+  })
+
+  test('ignores a stored payment that was damaged or is too old', async () => {
+    const { port } = harness([paid])
+    const payment = await port.prepare(input)
+    await payment.send(payment.approvalData().quoteId)
+    await payment.settle()
+    await payment.close()
+    const key = payment.approvalData().progressKey
+    const record = storage.get(key)
+    storage.set(key, { ...record, destinationHash: '0x1' })
+    expect(await port.resume(input)).toBeNull()
+    storage.set(key, { ...record, createdAt: Date.now() - 25 * 60 * 60_000 })
+    expect(await port.resume(input)).toBeNull()
+    expect(storage.has(key)).toBe(false)
+    expect(() => zcashPaymentStorageKey('../wallet')).toThrow()
   })
 })
