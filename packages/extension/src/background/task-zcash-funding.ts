@@ -69,6 +69,8 @@ export interface TaskZcashFundingDeps {
     transactionId: string,
     listener: (result: TaskZcashCompletion) => void
   ) => () => void
+  // Tells 1Click about the payment, which spares it the time to find it.
+  readonly announceDeposit?: (review: NativeZecIntentsSwapReview, txHash: string) => Promise<void>
   readonly readStatus: (
     binding: QuoteBinding,
     account: TaskZcashAccount
@@ -247,6 +249,7 @@ export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): ZcashFun
       if (result && !result.txHash && !result.completionPending) {
         throw new ZecNotSentError(result.error ? `${NOT_SENT} ${result.error}` : NOT_SENT)
       }
+      if (result?.txHash) void deps.announceDeposit?.(review, result.txHash).catch(() => {})
     },
 
     async status(scope, quoteId): Promise<TaskFundingZcashStatus> {
@@ -265,6 +268,7 @@ export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): ZcashFun
       return Object.freeze({
         state,
         expiresAt: review.expiresAt,
+        ...(status?.status === 'KNOWN_DEPOSIT_TX' ? { seen: true as const } : {}),
         ...(status?.status === 'PROCESSING' ? { swapping: true as const } : {}),
         ...(destinationHash && /^0x[0-9a-fA-F]{64}$/.test(destinationHash)
           ? { destinationHash: destinationHash.toLowerCase() }

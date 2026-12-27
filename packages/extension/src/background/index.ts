@@ -43,7 +43,10 @@ import { getFundingBalance } from '@/core/wallet/funding-balance'
 import type { LedgerSigningPayload } from '@/core/worker/types'
 import { resolveEvmAddressRole } from '@/core/accounts/evm-address-role'
 import { parseEvmTransferIntent } from '@/infrastructure/chains/evm'
-import { isNoirPublicConfidentialTransferReferral } from '@/config/intents'
+import {
+  getConfidentialFundingNetworkConfig,
+  isNoirPublicConfidentialTransferReferral
+} from '@/config/intents'
 
 import { dappHandler } from './dapp-handler'
 import {
@@ -359,7 +362,7 @@ import {
 } from '@/core/portfolio'
 import { mapEvmWalletRuntimeError } from './evm-wallet-runtime-error'
 import { getErrorCause } from '@/lib/errors'
-import { withFetchBatchTimeout } from '@/lib/fetch'
+import { request, withFetchBatchTimeout } from '@/lib/fetch'
 import {
   isNewWalletFamilyEnabled,
   resolveBitcoinFeatureRuntimePolicy,
@@ -8630,6 +8633,16 @@ const taskZcashFundingPort = createTaskZcashFundingPort({
     }),
   observeCompletion: (account, transactionId, listener) =>
     transactionRecorder.observeCompletion(account.accountKey, transactionId, listener),
+  announceDeposit: async (review, txHash) => {
+    const config = getConfidentialFundingNetworkConfig(review.network)
+    if (!config || !/^[0-9a-f]{64}$/i.test(txHash)) return
+    const memo = review.quoteBinding.oneClickOrder?.depositMemo
+    await request(`${config.oneClickApiUrl}/deposit/submit`, {
+      headers: { Authentication: `Bearer ${__RHEA_SWAP_ACCESS_TOKEN__}` },
+      json: { txHash, depositAddress: review.depositAddress, ...(memo ? { memo } : {}) },
+      timeoutMs: 10_000
+    })
+  },
   readStatus: (binding, account) =>
     readNativeZecIntentsSwapStatus(binding, {
       network: account.network,

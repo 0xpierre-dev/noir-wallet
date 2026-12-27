@@ -93,7 +93,7 @@ function harness(
           amountRaw: '2509992',
           expectedOutputRaw: request.exactOutputRaw,
           minimumOutputRaw: request.exactOutputRaw,
-          expiresAt: Date.now() + 60_000,
+          expiresAt: Date.now() + 60 * 60_000,
           feeRaw: '15000'
         }
       },
@@ -130,6 +130,7 @@ test.describe('Site payments from ZEC', () => {
   test('answers the site once the exact amount has reached the recipient', async () => {
     const { port, quotes, sent } = harness([
       { state: 'pending' },
+      { state: 'pending', seen: true },
       new Error('offline'),
       { state: 'pending', swapping: true },
       { state: 'success' },
@@ -147,7 +148,10 @@ test.describe('Site payments from ZEC', () => {
     expect(sent).toEqual(['quote-1'])
     expect(await payment.close()).toBe(true)
     expect(await payment.settle()).toBe(HASH)
-    expect(storage.get(payment.approvalData().progressKey)).toMatchObject({ phase: 'delivered' })
+    const record = storage.get(payment.approvalData().progressKey)
+    expect(record).toMatchObject({ phase: 'delivered', seen: true })
+    const { confirming, swapping, delivered } = record.times
+    expect([confirming, swapping, delivered]).toEqual([confirming, swapping, delivered].sort())
     await port.answered(input)
     expect(await port.resume(input)).toBeNull()
   })
@@ -159,6 +163,9 @@ test.describe('Site payments from ZEC', () => {
     await payment.select('transparent')
     expect(payment.approvalData()).toMatchObject({ source: 'transparent' })
     await expect(payment.send(first)).rejects.toThrow('changed')
+    await payment.select('shielded')
+    expect(payment.approvalData().quoteId).toBe(first)
+    await payment.select('transparent')
     const { quoteId } = payment.approvalData()
     const twice = await Promise.allSettled([payment.send(quoteId), payment.send(quoteId)])
     expect(twice.map(result => result.status)).toEqual(['fulfilled', 'rejected'])

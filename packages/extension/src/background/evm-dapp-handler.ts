@@ -1185,10 +1185,10 @@ export class BackgroundEvmDAppHandler {
 
   /** A delivery can reach the node that reports it before the node this wallet reads. */
   private async waitForNativeBalance(address: string, requiredRaw: bigint): Promise<void> {
-    for (let attempt = 0; attempt < 30; attempt += 1) {
+    for (let attempt = 0; attempt < 60; attempt += 1) {
       const balance = await this.options.rpc.getNativeBalance(address).catch(() => '0')
       if (BigInt(balance) >= requiredRaw) return
-      await new Promise(resolve => setTimeout(resolve, 2_000))
+      await new Promise(resolve => setTimeout(resolve, 1_000))
     }
   }
 

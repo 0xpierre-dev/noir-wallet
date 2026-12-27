@@ -268,6 +268,8 @@ export interface TaskFundingZcashStatus {
   readonly state: 'pending' | 'success' | 'refunded' | 'failed'
   // The transaction that paid the task address, once 1Click reports it.
   readonly destinationHash?: string
+  // The payment was noticed and waits for its block.
+  readonly seen?: true
   // The ZEC arrived and is being exchanged.
   readonly swapping?: true
   readonly expiresAt: number

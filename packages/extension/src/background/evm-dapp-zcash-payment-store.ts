@@ -22,6 +22,10 @@ export interface ZcashPaymentRecord {
   readonly quoteId: string
   readonly scope: ZcashFundingScope
   readonly phase: ZcashPaymentPhase
+  // 1Click noticed the payment before its block.
+  readonly seen?: true
+  // When each phase began.
+  readonly times?: Partial<Readonly<Record<ZcashPaymentPhase, number>>>
   readonly destinationHash?: string
   // The site has its answer, so the same request is a new payment.
   readonly answered?: true
@@ -36,7 +40,7 @@ export interface ZcashPaymentStore {
   readonly update: (
     id: string,
     quoteId: string,
-    changes: Partial<Pick<ZcashPaymentRecord, 'phase' | 'destinationHash' | 'answered'>>
+    changes: Partial<Pick<ZcashPaymentRecord, 'phase' | 'destinationHash' | 'seen' | 'answered'>>
   ) => Promise<void>
   readonly remove: (id: string) => Promise<void>
 }
@@ -112,7 +116,13 @@ export class ChromeZcashPaymentStore implements ZcashPaymentStore {
       const record = await this.get(id)
       // A newer payment for the same request owns the record now.
       if (!record || record.quoteId !== quoteId) return
-      await chrome.storage.local.set({ [zcashPaymentStorageKey(id)]: { ...record, ...changes } })
+      const times =
+        changes.phase && changes.phase !== record.phase
+          ? { ...record.times, [changes.phase]: Date.now() }
+          : record.times
+      await chrome.storage.local.set({
+        [zcashPaymentStorageKey(id)]: { ...record, ...changes, ...(times ? { times } : {}) }
+      })
     })
 
   remove = (id: string): Promise<void> =>

@@ -438,6 +438,29 @@ export const dappMessages = {
     '이 창은 닫아도 되지만 사이트는 열어 두세요.',
     '你可以關閉此視窗，但請保持網站開啟。'
   ],
+  paymentUsually: ['Usually 2 to 4 minutes', '보통 2~4분 소요', '通常需要 2 至 4 分鐘'],
+  paymentTook: ['Paid in', '결제 소요 시간', '付款耗時'],
+  sendingZec: ['Sending ZEC', 'ZEC 전송 중', '正在送出 ZEC'],
+  sendingZecDetail: [
+    'Your wallet is preparing the payment.',
+    '지갑에서 결제를 준비하고 있습니다.',
+    '你的錢包正在準備付款。'
+  ],
+  zcashConfirmsDetail: [
+    'Waiting for a Zcash block, one about every 75 seconds.',
+    'Zcash 블록을 기다리는 중입니다. 블록은 약 75초마다 생성됩니다.',
+    '正在等待 Zcash 區塊，約每 75 秒產生一個。'
+  ],
+  zcashSeenDetail: [
+    'Payment noticed. Waiting for its Zcash block.',
+    '결제가 감지되었습니다. Zcash 블록을 기다리는 중입니다.',
+    '已偵測到付款，正在等待 Zcash 區塊。'
+  ],
+  swappingDetail: [
+    'ZEC received. Exchanging it for {symbol}.',
+    'ZEC를 받았습니다. {symbol}(으)로 교환 중입니다.',
+    '已收到 ZEC，正在兌換為 {symbol}。'
+  ],
   zecSent: ['ZEC sent', 'ZEC 전송됨', '已送出 ZEC'],
   zcashConfirms: ['Zcash confirms it', 'Zcash에서 확인', 'Zcash 確認'],
   sitePaid: ['Site paid', '사이트에 결제됨', '網站已收款'],

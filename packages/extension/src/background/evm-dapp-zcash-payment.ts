@@ -23,12 +23,22 @@ import {
 } from './task-zcash-funding'
 
 const DEFAULT_SLIPPAGE_BPS = 100
-const DEFAULT_POLL_MS = 5_000
+// Halved once the ZEC arrived, when the site is seconds away from being paid.
+const DEFAULT_POLL_MS = 3_000
 const DEFAULT_WAIT_MS = 30 * 60_000
 // Long after a quote expires, ZEC that never arrived can no longer be mined.
 const UNPAID_AFTER_MS = 60 * 60_000
 // 1Click refuses to deliver less than about a dollar to an EVM chain.
 const MINIMUM_FUNDING_USD = 2
+// A quote shown again must leave time to read it and pay.
+const MINIMUM_QUOTE_LIFE_MS = 5 * 60_000
+
+interface Quoted {
+  readonly source: ZcashPaymentSource
+  readonly quoteId: string | null
+  readonly expiresAt: number
+  readonly approvalData: Readonly<Record<string, unknown>>
+}
 
 export interface EvmDAppZcashPaymentInput {
   // `funding` tops up the user's own account for a contract call that follows.
@@ -167,6 +177,7 @@ export function createEvmDAppZcashPaymentPort(
     const { id, quoteId, scope } = record
     const deadline = Date.now() + waitMs
     let phase = record.phase
+    let seen = record.seen === true
     while (Date.now() < deadline) {
       // A status that cannot be read says nothing about the payment.
       const status = await zcash.status(scope, quoteId).catch(() => null)
@@ -192,10 +203,14 @@ export function createEvmDAppZcashPaymentPort(
       }
       if (status?.state === 'pending') {
         const next = status.swapping ? 'swapping' : 'confirming'
-        if (next !== phase) await store.update(id, quoteId, { phase: next })
+        const noticed = status.seen === true && !seen
+        if (next !== phase || noticed) {
+          await store.update(id, quoteId, { phase: next, ...(noticed ? { seen: true } : {}) })
+        }
         phase = next
+        seen ||= noticed
       }
-      await new Promise(resolve => setTimeout(resolve, pollMs))
+      await new Promise(resolve => setTimeout(resolve, phase === 'swapping' ? pollMs / 2 : pollMs))
     }
     throw new Eip1193ProviderError(
       -32000,
@@ -256,12 +271,16 @@ export function createEvmDAppZcashPaymentPort(
       reviewing.add(id)
       const { scope } = input
       let amountRaw = input.amountRaw
-      let current: { quoteId: string | null; approvalData: Readonly<Record<string, unknown>> }
+      let current: Quoted
+      const quotes = new Map<ZcashPaymentSource, Quoted>()
       let sent: ZcashPaymentRecord | null = null
       let sending: Promise<void> | null = null
       let closed = false
 
-      const quote = async (source: ZcashPaymentSource, balances: ZcashBalances) => {
+      const quote = async (
+        source: ZcashPaymentSource,
+        balances: ZcashBalances
+      ): Promise<Quoted> => {
         const shared = {
           purpose: input.purpose,
           recipient: input.recipient,
@@ -286,6 +305,8 @@ export function createEvmDAppZcashPaymentPort(
             source
           })
           return {
+            source,
+            expiresAt: quoted.expiresAt,
             quoteId: quoted.quoteId,
             approvalData: Object.freeze({
               ...shared,
@@ -299,6 +320,8 @@ export function createEvmDAppZcashPaymentPort(
           if (!(error instanceof InsufficientZecError)) throw error
           // Shown rather than hidden: the user learns how much ZEC the payment needs.
           return {
+            source,
+            expiresAt: 0,
             quoteId: null,
             approvalData: Object.freeze({ ...shared, amountZats: error.requiredZats })
           }
@@ -364,7 +387,12 @@ export function createEvmDAppZcashPaymentPort(
       return {
         approvalData: () => current.approvalData,
         async select(source) {
-          const next = await quote(source, await zcash.balances(scope))
+          quotes.set(current.source, current)
+          const known = quotes.get(source)
+          const next =
+            known && known.expiresAt > Date.now() + MINIMUM_QUOTE_LIFE_MS
+              ? known
+              : await quote(source, await zcash.balances(scope))
           if (closed || sending) throw new Error('The ZEC payment can no longer change')
           current = next
         },

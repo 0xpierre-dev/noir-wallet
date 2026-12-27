@@ -91,6 +91,11 @@ export function parseEvmZcashPayment(data: unknown): EvmZcashPaymentView | null 
 
 export interface ZcashPaymentStatus {
   readonly phase: ZcashPaymentProgress
+  readonly quoteId: string | null
+  readonly seen: boolean
+  readonly startedAt: number
+  // When each phase began.
+  readonly times: Partial<Readonly<Record<ZcashPaymentProgress, number>>>
   readonly destinationHash: string | null
 }
 
@@ -98,9 +103,19 @@ export function parseZcashPaymentStatus(value: unknown): ZcashPaymentStatus | nu
   if (!isRecord(value)) return null
   const phases = ['sending', 'confirming', 'swapping', 'delivered', 'refunded', 'failed'] as const
   const phase = phases.find(item => item === value.phase)
+  const recorded = isRecord(value.times) ? value.times : {}
   return phase
     ? {
         phase,
+        quoteId: typeof value.quoteId === 'string' ? value.quoteId : null,
+        seen: value.seen === true,
+        startedAt: Number.isSafeInteger(value.createdAt) ? Number(value.createdAt) : Date.now(),
+        times: Object.fromEntries(
+          phases.flatMap(item => {
+            const time = recorded[item]
+            return typeof time === 'number' ? [[item, time]] : []
+          })
+        ),
         destinationHash:
           typeof value.destinationHash === 'string' &&
           /^0x[0-9a-f]{64}$/.test(value.destinationHash)
@@ -113,11 +128,13 @@ export function parseZcashPaymentStatus(value: unknown): ZcashPaymentStatus | nu
 /** Follows a payment that the Background records, for as long as the window shows it. */
 export function watchZcashPayment(
   key: string,
+  quoteId: string | null,
   listener: (status: ZcashPaymentStatus) => void
 ): () => void {
   const read = (value: unknown) => {
     const status = parseZcashPaymentStatus(value)
-    if (status) listener(status)
+    // An earlier payment for the same request is stored under the same key.
+    if (status?.quoteId === quoteId) listener(status)
   }
   const onChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
     if (area === 'local' && key in changes) read(changes[key].newValue)

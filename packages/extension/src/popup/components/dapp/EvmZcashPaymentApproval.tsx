@@ -12,6 +12,7 @@ import {
   parseEvmZcashPayment,
   watchZcashPayment,
   type EvmZcashPaymentView,
+  type ZcashPaymentProgress,
   type ZcashPaymentSource,
   type ZcashPaymentStatus
 } from '@/popup/services/evm-zcash-payment'
@@ -42,13 +43,27 @@ interface EvmZcashPaymentApprovalProps {
 
 type RouteState = 'review' | 'moving' | 'delivered' | 'stopped'
 
+// How far along the route the payment is at the end of each phase.
+const ROUTE_PROGRESS: Readonly<Record<ZcashPaymentProgress, number>> = {
+  sending: 15,
+  confirming: 65,
+  swapping: 95,
+  delivered: 100,
+  refunded: 65,
+  failed: 65
+}
+
 /** The ZEC that leaves and the exact amount that arrives, joined by the route between them. */
 function PaymentRoute({
   payment,
-  state
+  state,
+  phase,
+  updating = false
 }: {
   readonly payment: EvmZcashPaymentView
   readonly state: RouteState
+  readonly phase?: ZcashPaymentProgress
+  readonly updating?: boolean
 }) {
   const { t } = useTranslation()
   const zcashChainId = getZcashChainId(DEFAULT_NETWORK)
@@ -82,9 +97,24 @@ function PaymentRoute({
             strokeWidth="2"
             strokeLinecap="round"
             vectorEffect="non-scaling-stroke"
-            className={state === 'delivered' ? undefined : 'payment-route'}
+            className={cn('payment-route', state !== 'review' && 'opacity-40')}
             data-moving={state === 'moving'}
           />
+          {state !== 'review' && (
+            <line
+              x1="12"
+              x2="148"
+              y1="12"
+              y2="12"
+              pathLength="100"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              className="payment-route-progress"
+              data-phase={phase}
+              style={{ strokeDashoffset: 100 - (phase ? ROUTE_PROGRESS[phase] : 100) }}
+            />
+          )}
         </svg>
         <span className="relative">
           <TokenIcon
@@ -101,7 +131,13 @@ function PaymentRoute({
           )}
         </span>
       </div>
-      <div className="mt-4 flex items-start justify-between gap-4">
+      <div
+        aria-busy={updating}
+        className={cn(
+          'mt-4 flex items-start justify-between gap-4 transition-opacity',
+          updating && 'opacity-50'
+        )}
+      >
         <div className="min-w-0">
           <p className="text-xs text-muted">{t('dapp.youPayAtMost')}</p>
           <p className="mt-0.5 text-lg font-semibold leading-6">
@@ -123,10 +159,12 @@ function PaymentRoute({
 
 function SourceSelector({
   payment,
+  source: current,
   disabled,
   onChange
 }: {
   readonly payment: EvmZcashPaymentView
+  readonly source: ZcashPaymentSource
   readonly disabled: boolean
   readonly onChange: (source: ZcashPaymentSource) => void
 }) {
@@ -134,7 +172,7 @@ function SourceSelector({
   return (
     <div role="radiogroup" aria-label={t('dapp.payFrom')} className="grid grid-cols-2 gap-2">
       {(['shielded', 'transparent'] as const).map(source => {
-        const selected = payment.source === source
+        const selected = current === source
         return (
           <button
             key={source}
@@ -171,16 +209,19 @@ function SourceSelector({
   )
 }
 
-function useElapsed(running: boolean): string {
-  const [startedAt] = useState(Date.now)
-  const [now, setNow] = useState(startedAt)
+function formatDuration(milliseconds: number): string {
+  const seconds = Math.max(0, Math.round(milliseconds / 1_000))
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}
+
+function useNow(running: boolean): number {
+  const [now, setNow] = useState(Date.now)
   useEffect(() => {
     if (!running) return
     const timer = setInterval(() => setNow(Date.now()), 1_000)
     return () => clearInterval(timer)
   }, [running])
-  const seconds = Math.max(0, Math.floor((now - startedAt) / 1_000))
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+  return now
 }
 
 function PaymentProgress({
@@ -191,32 +232,62 @@ function PaymentProgress({
   readonly site: DAppSite
 }) {
   const { t } = useTranslation()
-  const [status, setStatus] = useState<ZcashPaymentStatus>({
-    phase: 'confirming',
+  const [status, setStatus] = useState<ZcashPaymentStatus>(() => ({
+    phase: 'sending',
+    quoteId: payment.quoteId,
+    seen: false,
+    startedAt: Date.now(),
+    times: {},
     destinationHash: null
-  })
-  useEffect(() => watchZcashPayment(payment.progressKey, setStatus), [payment.progressKey])
-  const { phase, destinationHash } = status
+  }))
+  useEffect(
+    () => watchZcashPayment(payment.progressKey, payment.quoteId, setStatus),
+    [payment.progressKey, payment.quoteId]
+  )
+  const { phase, destinationHash, times, startedAt } = status
   const delivered = phase === 'delivered'
   const stopped = phase === 'refunded' || phase === 'failed'
-  const elapsed = useElapsed(!delivered && !stopped)
+  const now = useNow(!delivered && !stopped)
+  const elapsed = formatDuration((times.delivered ?? now) - startedAt)
 
-  const reached = delivered ? 3 : phase === 'swapping' ? 2 : 1
+  const swapping = phase === 'swapping' || times.swapping !== undefined
+  const reached = delivered ? 3 : phase === 'sending' ? 0 : swapping ? 2 : 1
   const funding = payment.purpose === 'funding'
   const steps = [
-    ['sent', t('dapp.zecSent')],
-    ['confirmed', t('dapp.zcashConfirms')],
-    ['delivered', t(funding ? 'dapp.accountFunded' : 'dapp.sitePaid')]
-  ].map(([id, label], index): TransactionProgressStep => {
+    {
+      id: 'sent',
+      label: t(reached > 0 ? 'dapp.zecSent' : 'dapp.sendingZec'),
+      detail: t('dapp.sendingZecDetail'),
+      from: startedAt,
+      to: times.confirming
+    },
+    {
+      id: 'confirmed',
+      label: t('dapp.zcashConfirms'),
+      detail: t(status.seen ? 'dapp.zcashSeenDetail' : 'dapp.zcashConfirmsDetail'),
+      from: times.confirming,
+      to: times.swapping
+    },
+    {
+      id: 'delivered',
+      label: t(funding ? 'dapp.accountFunded' : 'dapp.sitePaid'),
+      detail: t('dapp.swappingDetail', { symbol: payment.asset.symbol }),
+      from: times.swapping,
+      to: times.delivered
+    }
+  ].map(({ id, label, detail, from, to }, index): TransactionProgressStep => {
     const state =
       index < reached ? 'complete' : index > reached ? 'pending' : stopped ? 'failed' : 'active'
     return {
       id,
       label,
       state,
+      ...(state === 'active' ? { detail } : {}),
       statusLabel:
         state === 'complete'
-          ? t('dapp.stepDone')
+          ? from !== undefined && to !== undefined
+            ? formatDuration(to - from)
+            : t('dapp.stepDone')
           : state === 'active'
             ? t('dapp.stepActive')
             : state === 'failed'
@@ -250,6 +321,7 @@ function PaymentProgress({
           className="w-full"
           size="lg"
           variant={delivered ? 'default' : 'outline'}
+          disabled={phase === 'sending'}
           onClick={finishExtensionPrompt}
         >
           {t(delivered ? 'common.done' : 'common.close')}
@@ -270,17 +342,21 @@ function PaymentProgress({
         <PaymentRoute
           payment={payment}
           state={delivered ? 'delivered' : stopped ? 'stopped' : 'moving'}
+          phase={phase}
         />
         <TransactionProgressSteps steps={steps} referenceByStepId={reference} />
         {stopped ? (
           <InlineError tone="warning" message={t('dapp.paymentStoppedNote')} />
         ) : (
-          !delivered && (
-            <p className="flex items-center justify-between gap-3 px-1 text-xs leading-5 text-muted">
-              <span>{t('dapp.paymentKeepOpen')}</span>
-              <span className="shrink-0 tabular-nums">{elapsed}</span>
+          <div className="space-y-1 px-1 text-xs leading-5 text-muted">
+            <p className="flex items-center justify-between gap-3">
+              <span>{t(delivered ? 'dapp.paymentTook' : 'dapp.paymentUsually')}</span>
+              <span className="shrink-0 text-sm font-medium tabular-nums text-foreground">
+                {elapsed}
+              </span>
             </p>
-          )
+            {!delivered && phase !== 'sending' && <p>{t('dapp.paymentKeepOpen')}</p>}
+          </div>
         )}
       </div>
     </ApprovalWindowLayout>
@@ -294,7 +370,7 @@ export function EvmZcashPaymentApproval(props: EvmZcashPaymentApprovalProps) {
   const expiresAt = payment?.paidHash ? null : (payment?.expiresAt ?? null)
   const [expired, setExpired] = useState(false)
   const [sending, setSending] = useState(false)
-  const [sent, setSent] = useState(false)
+  const [chosenSource, setChosenSource] = useState<ZcashPaymentSource | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
     setExpired(false)
@@ -303,7 +379,9 @@ export function EvmZcashPaymentApproval(props: EvmZcashPaymentApprovalProps) {
     return () => clearTimeout(timeout)
   }, [expiresAt])
 
-  if (payment && sent) return <PaymentProgress payment={payment} site={props.site} />
+  if (payment && sending && !payment.paidHash) {
+    return <PaymentProgress payment={payment} site={props.site} />
+  }
 
   const paid = payment?.paidHash ?? null
   const short = payment !== null && paid === null && payment.quoteId === null
@@ -315,7 +393,6 @@ export function EvmZcashPaymentApproval(props: EvmZcashPaymentApprovalProps) {
     setError('')
     try {
       await submitApprovalWindow(props.requestId, payment.quoteId)
-      setSent(true)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : t('dapp.payWithZecExpired'))
       setSending(false)
@@ -370,15 +447,21 @@ export function EvmZcashPaymentApproval(props: EvmZcashPaymentApprovalProps) {
           <>
             <PaymentRoute
               payment={payment}
-              state={paid ? 'delivered' : sending ? 'moving' : 'review'}
+              state={paid ? 'delivered' : 'review'}
+              phase={paid ? 'delivered' : undefined}
+              updating={chosenSource !== null}
             />
             {!paid && (
               <SourceSelector
                 payment={payment}
+                source={chosenSource ?? payment.source}
                 disabled={busy}
                 onChange={source => {
                   setError('')
-                  void props.onSourceChange(source === 'shielded')
+                  setChosenSource(source)
+                  void props
+                    .onSourceChange(source === 'shielded')
+                    .finally(() => setChosenSource(null))
                 }}
               />
             )}
