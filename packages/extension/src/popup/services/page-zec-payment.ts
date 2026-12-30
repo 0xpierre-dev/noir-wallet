@@ -20,7 +20,7 @@ export async function payPageWithZec(request: PagePaymentRequest): Promise<boole
 
 /** The amount in base units, or null when it cannot be paid exactly as written. */
 export function pagePaymentAmountRaw(value: string, asset: PagePaymentAsset): string | null {
-  const amount = parsePageAmount(value)
+  const amount = parsePageAmount(value, asset.symbol)
   if (!amount || (amount.split('.')[1]?.length ?? 0) > asset.decimals) return null
   return parseUnits(amount, asset.decimals).toString()
 }

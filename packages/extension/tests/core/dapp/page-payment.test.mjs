@@ -72,6 +72,10 @@ test('an amount that could mean two things is left to the user', () => {
   ]) {
     expect(parsePageAmount(written)).toBe(amount)
   }
+  // Dollars written with a dot for thousands look like a small amount.
+  expect(readPagePayments(`${SHOP} 1.500 USDT`).candidates[0].amount).toBeNull()
+  expect(readPagePayments(`${SHOP} 1.500 BNB`).candidates[0].amount).toBe('1.500')
+  expect(pagePaymentAmountRaw('1.500', { symbol: 'USDT', decimals: 18 })).toBeNull()
   expect(pagePaymentAmountRaw('22.32', { decimals: 18 })).toBe('22320000000000000000')
   expect(pagePaymentAmountRaw('0.0000001', { decimals: 6 })).toBeNull()
 })

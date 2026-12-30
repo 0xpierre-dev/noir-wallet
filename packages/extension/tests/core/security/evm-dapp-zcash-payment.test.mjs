@@ -72,14 +72,19 @@ test.afterEach(() => {
 // A new harness over the same storage is the browser starting again.
 function harness(
   states,
-  { balances = { shielded: '9000000', transparent: '9000000' }, send, claimed = () => true } = {}
+  {
+    balances = { shielded: '9000000', transparent: '9000000' },
+    send,
+    claimed = () => true,
+    prices = { 'nep141:bnb.omdep.near': 800 }
+  } = {}
 ) {
   const quotes = []
   const sent = []
   const discarded = []
   const port = createEvmDAppZcashPaymentPort({
     resolveAsset,
-    readPrice: async assetId => (assetId === 'nep141:bnb.omdep.near' ? 800 : null),
+    readPrice: async assetId => prices[assetId] ?? null,
     store: new ChromeZcashPaymentStore(),
     pollMs: 1,
     waitMs: 200,
@@ -172,6 +177,7 @@ test.describe('Site payments from ZEC', () => {
     const twice = await Promise.allSettled([payment.send(quoteId), payment.send(quoteId)])
     expect(twice.map(result => result.status)).toEqual(['fulfilled', 'rejected'])
     expect(sent).toEqual([quoteId])
+    await payment.close()
 
     const closed = await port.prepare({ ...input, amountRaw: '5' })
     await expect(port.prepare({ ...input, amountRaw: '5' })).rejects.toMatchObject({ code: -32002 })
@@ -312,6 +318,60 @@ test.describe('Site payments from ZEC', () => {
     await payment.send(payment.approvalData().quoteId)
     await payment.close()
     expect(await port.resume({ ...funding, amountRaw: '1001' })).toMatchObject({ state: 'pending' })
+  })
+
+  test('a status that cannot be read never makes a payment look unpaid', async () => {
+    const late = { state: 'pending', expiresAt: Date.now() - 3 * 60 * 60_000 }
+    for (const status of [
+      { ...late, unread: true },
+      { ...late, seen: true }
+    ]) {
+      storage.clear()
+      const { port } = harness([status])
+      const payment = await port.prepare(input)
+      await payment.send(payment.approvalData().quoteId)
+      await payment.close()
+      await expect(payment.settle()).rejects.toThrow(/still on its way/)
+      expect(await port.resume(input)).toMatchObject({ state: 'pending' })
+    }
+  })
+
+  test('a failed send needs a new quote', async () => {
+    let failures = 1
+    const { port, sent } = harness([paid], {
+      send: () => {
+        if (failures-- > 0) throw new ZecNotSentError('Wallet is syncing')
+      }
+    })
+    const payment = await port.prepare(input)
+    await expect(payment.send('quote-1')).rejects.toThrow('Wallet is syncing')
+    await payment.select('shielded')
+    expect(payment.approvalData().quoteId).toBe('quote-2')
+    await payment.send('quote-2')
+    expect(await payment.close()).toBe(true)
+    expect(sent).toEqual(['quote-2'])
+  })
+
+  test('shows what the ZEC is worth and refuses a quote far above the payment', async () => {
+    const usdt = `nep141:bnb-${USDT}.omdep.near`
+    const zec = 'nep141:zec.omft.near'
+    const fair = harness([paid], { prices: { [usdt]: 1, [zec]: 820 } })
+    const payment = await fair.port.prepare(input)
+    expect(payment.approvalData().amountUsd).toBeCloseTo(20.58, 2)
+    await payment.close()
+    const bad = harness([paid], { prices: { [usdt]: 1, [zec]: 2000 } })
+    await expect(bad.port.prepare(input)).rejects.toThrow(/far more/)
+    expect(bad.discarded).toEqual(['quote-1'])
+  })
+
+  test('a site has one payment open at a time', async () => {
+    const { port } = harness([paid])
+    const payment = await port.prepare(input)
+    await expect(port.prepare({ ...input, amountRaw: '7' })).rejects.toThrow(/already open/)
+    await expect(port.resume({ ...input, amountRaw: '7' })).rejects.toThrow(/already open/)
+    await port.prepare({ ...input, origin: 'https://other.example' }).then(other => other.close())
+    await payment.close()
+    await port.prepare({ ...input, amountRaw: '7' }).then(next => next.close())
   })
 
   test('ignores a stored payment that was damaged or is too old', async () => {

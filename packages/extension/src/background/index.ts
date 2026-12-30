@@ -8577,6 +8577,15 @@ const taskZcashFundingPort = createTaskZcashFundingPort({
   readAccount: readTaskZcashAccount,
   prepareSwap: input => requireNativeZecSwaps().prepareNativeZecIntentsSwap(input),
   getSwap: quoteId => requireNativeZecSwaps().getNativeZecIntentsSwap(quoteId),
+  cancelSwap: quoteId => requireNativeZecSwaps().cancelNativeZecIntentsSwap(quoteId),
+  createRefundAddress: account =>
+    withZcashAccountOperation(account.walletId, async () => {
+      await prepareWalletCoreForTx(account.walletId, account.accountId)
+      return backgroundZcashWalletRuntime.createShieldedRefundAddress(
+        account.walletId,
+        account.accountId
+      )
+    }),
   wasClaimed: async quoteId => {
     const quote: (NativeZecIntentsSwapReview & { readonly claimedTransactionId?: string }) | null =
       await requireNativeZecSwaps()

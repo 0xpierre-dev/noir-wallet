@@ -1,4 +1,6 @@
+import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import type { EvmNetworkConfig } from '@/config/networks'
+import { ZEC_DECIMALS } from '@/config/wallet'
 import { Eip1193ProviderError } from '@/core/dapp/eip1193'
 import type { SwapToken } from '@/core/services/intents-api'
 import {
@@ -25,6 +27,9 @@ const DEFAULT_WAIT_MS = 30 * 60_000
 const UNPAID_AFTER_MS = 60 * 60_000
 // 1Click refuses to deliver less than about a dollar to an EVM chain.
 const MINIMUM_FUNDING_USD = 2
+// Fees, slippage and prices a few minutes old explain a gap up to here. Beyond it, the quote is bad.
+const MAXIMUM_COST_RATIO = 1.15
+const MAXIMUM_COST_MARGIN_USD = 1
 // A quote shown again must leave time to read it and pay.
 const MINIMUM_QUOTE_LIFE_MS = 5 * 60_000
 
@@ -92,6 +97,11 @@ export interface EvmDAppZcashPaymentDeps {
   readonly readPrice: (protocolAssetId: string) => Promise<number | null>
   readonly pollMs?: number
   readonly waitMs?: number
+}
+
+function usdValue(raw: string, decimals: number, price: number | null): number | null {
+  const value = (Number(raw) / 10 ** decimals) * (price ?? 0)
+  return Number.isFinite(value) && value > 0 ? value : null
 }
 
 function rawForUsd(asset: TaskFundingAsset, price: number | null, usd: number): string | null {
@@ -210,6 +220,7 @@ export function createEvmDAppZcashPaymentPort(
 ): EvmDAppZcashPaymentPort {
   const { zcash, store, pollMs = DEFAULT_POLL_MS, waitMs = DEFAULT_WAIT_MS } = deps
   const settling = new Map<string, Promise<string>>()
+  // One review at a time for each site, by its origin.
   const reviewing = new Set<string>()
 
   const follow = async (record: ZcashPaymentRecord): Promise<string> => {
@@ -229,6 +240,8 @@ export function createEvmDAppZcashPaymentPort(
       }
       const unpaid =
         status?.state === 'pending' &&
+        !status.unread &&
+        !status.seen &&
         !status.swapping &&
         Date.now() > status.expiresAt + UNPAID_AFTER_MS
       if (status?.state === 'refunded' || status?.state === 'failed' || unpaid) {
@@ -279,8 +292,11 @@ export function createEvmDAppZcashPaymentPort(
   return {
     async resume(input) {
       const id = await paymentId(input)
-      if (reviewing.has(id)) {
-        throw new Eip1193ProviderError(-32002, 'This payment is already open in Noir Wallet.')
+      if (reviewing.has(input.origin)) {
+        throw new Eip1193ProviderError(
+          -32002,
+          'A payment for this site is already open in Noir Wallet.'
+        )
       }
       const record = await store.get(id)
       if (!record || record.answered) return null
@@ -304,10 +320,13 @@ export function createEvmDAppZcashPaymentPort(
       const asset = deps.resolveAsset(input.chainId, input.tokenContract)
       if (!asset) return null
       const id = await paymentId(input)
-      if (reviewing.has(id)) {
-        throw new Eip1193ProviderError(-32002, 'This payment is already open in Noir Wallet.')
+      if (reviewing.has(input.origin)) {
+        throw new Eip1193ProviderError(
+          -32002,
+          'A payment for this site is already open in Noir Wallet.'
+        )
       }
-      reviewing.add(id)
+      reviewing.add(input.origin)
       const { scope } = input
       let amountRaw = input.amountRaw
       let current: Quoted | undefined
@@ -315,6 +334,25 @@ export function createEvmDAppZcashPaymentPort(
       let sent: ZcashPaymentRecord | null = null
       let sending: Promise<void> | null = null
       let closed = false
+
+      /** What the ZEC of a quote is worth. Refuses a quote far above what the payment is worth. */
+      const costInUsd = async (amountZats: string): Promise<number | null> => {
+        const read = (assetId: string) => deps.readPrice(assetId).catch(() => null)
+        const [zecPrice, price] = await Promise.all([
+          read(ZEC_ZCASH_ASSET),
+          read(asset.protocolAssetId)
+        ])
+        const cost = usdValue(amountZats, ZEC_DECIMALS, zecPrice)
+        const worth = usdValue(amountRaw, asset.decimals, price)
+        if (
+          cost !== null &&
+          worth !== null &&
+          cost > worth * MAXIMUM_COST_RATIO + MAXIMUM_COST_MARGIN_USD
+        ) {
+          throw new Error('This quote costs far more than the payment is worth. Try again later.')
+        }
+        return cost
+      }
 
       const quote = async (
         source: ZecPaymentSource,
@@ -344,6 +382,10 @@ export function createEvmDAppZcashPaymentPort(
             slippageBps: DEFAULT_SLIPPAGE_BPS,
             source
           })
+          const amountUsd = await costInUsd(quoted.amountRaw).catch(async error => {
+            await zcash.discard(quoted.quoteId).catch(() => {})
+            throw error
+          })
           return {
             source,
             expiresAt: quoted.expiresAt,
@@ -352,6 +394,7 @@ export function createEvmDAppZcashPaymentPort(
               ...shared,
               quoteId: quoted.quoteId,
               amountZats: quoted.amountRaw,
+              ...(amountUsd === null ? {} : { amountUsd }),
               feeZats: quoted.feeRaw,
               expiresAt: quoted.expiresAt
             })
@@ -397,12 +440,12 @@ export function createEvmDAppZcashPaymentPort(
         const balances = await zcash.balances(scope)
         const total = Object.values(balances).reduce((sum, raw) => sum + BigInt(raw), 0n)
         if (total === 0n) {
-          reviewing.delete(id)
+          reviewing.delete(input.origin)
           return null
         }
         current = await quoteBest(balances)
       } catch (error) {
-        reviewing.delete(id)
+        reviewing.delete(input.origin)
         throw error
       }
 
@@ -436,6 +479,8 @@ export function createEvmDAppZcashPaymentPort(
       }
 
       let selected: Quoted = current
+      // A quote whose send failed cannot be sent again.
+      const spent = new Set<string>()
       const discardUnused = () =>
         Promise.all(
           [...quotes.values()].map(({ quoteId }) =>
@@ -445,7 +490,9 @@ export function createEvmDAppZcashPaymentPort(
       return {
         approvalData: () => selected.approvalData,
         async select(source) {
-          quotes.set(selected.source, selected)
+          if (selected.quoteId === null || !spent.has(selected.quoteId)) {
+            quotes.set(selected.source, selected)
+          }
           const known = quotes.get(source)
           const next =
             known && known.expiresAt > Date.now() + MINIMUM_QUOTE_LIFE_MS
@@ -462,8 +509,11 @@ export function createEvmDAppZcashPaymentPort(
           if (closed || sending || selected.quoteId === null || quoteId !== selected.quoteId) {
             return Promise.reject(new Error('This ZEC payment changed; review it again'))
           }
-          sending = send(selected.quoteId, selected.approvalData).catch(error => {
+          const used = selected.quoteId
+          sending = send(used, selected.approvalData).catch(error => {
             sending = null
+            spent.add(used)
+            quotes.delete(selected.source)
             throw error
           })
           return sending
@@ -475,7 +525,7 @@ export function createEvmDAppZcashPaymentPort(
           await sending?.catch(() => {})
           quotes.set(selected.source, selected)
           await discardUnused()
-          reviewing.delete(id)
+          reviewing.delete(input.origin)
           return sent !== null
         }
       }

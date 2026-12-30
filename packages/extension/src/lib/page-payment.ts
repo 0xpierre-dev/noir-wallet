@@ -30,7 +30,7 @@ export interface PagePaymentRead {
 }
 
 /** Reads an amount as people write it, or null when its separators could mean two things. */
-export function parsePageAmount(value: string): string | null {
+export function parsePageAmount(value: string, symbol = ''): string | null {
   // "2 500" may be one number or two.
   const text = value.trim().replace(/[\u00a0\u202f]/g, '')
   const comma = text.lastIndexOf(',')
@@ -39,6 +39,9 @@ export function parsePageAmount(value: string): string | null {
   if (comma >= 0 && dot >= 0) {
     const [thousands, point] = comma > dot ? ['.', ','] : [',', '.']
     decimal = text.split(thousands).join('').replace(point, '.')
+  } else if (/^USD[TC]$/i.test(symbol) && /^[1-9]\d{0,2}\.\d{3}$/.test(text)) {
+    // "1.500 USDT" is one and a half, or fifteen hundred.
+    return null
   } else if (comma >= 0) {
     if (/^\d{1,3}(?:,\d{3})+$/.test(text)) return null
     decimal = text.replace(',', '.')
@@ -49,7 +52,7 @@ export function parsePageAmount(value: string): string | null {
 /** The payments a page shows as text: an address, and the amount written near it. */
 export function readPagePayments(text: string): PagePaymentRead {
   const amounts = [...text.matchAll(AMOUNT)].map(match => ({
-    amount: parsePageAmount(match[1]),
+    amount: parsePageAmount(match[1], match[2]),
     symbol: match[2].toUpperCase(),
     index: match.index
   }))

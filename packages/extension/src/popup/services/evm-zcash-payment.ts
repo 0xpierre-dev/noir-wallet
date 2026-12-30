@@ -29,6 +29,8 @@ export interface EvmZcashPaymentView {
   // Spendable ZEC by source.
   readonly balances: Readonly<{ instant: string | null; shielded: string; transparent: string }>
   readonly zec: string
+  // What that ZEC is worth, when its price is known.
+  readonly usd: number | null
   readonly fee: string | null
   readonly expiresAt: number | null
   readonly chainName: string
@@ -102,6 +104,7 @@ export function parseEvmZcashPayment(data: unknown): EvmZcashPaymentView | null 
       transparent: zec(balances.transparent)
     },
     zec: zec(data.amountZats),
+    usd: typeof data.amountUsd === 'number' && data.amountUsd > 0 ? data.amountUsd : null,
     fee: data.feeZats === undefined ? null : zec(data.feeZats),
     expiresAt: data.expiresAt === undefined ? null : Number(data.expiresAt),
     chainName: data.chainName,

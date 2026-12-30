@@ -21,11 +21,17 @@ function readPageText(): string {
   let text = document.body.innerText.slice(0, MAX_PAGE_TEXT)
   for (const element of document.body.querySelectorAll<HTMLElement>('*')) {
     if (element.childElementCount === 0 || element.childElementCount > 6) continue
+    // Only a small element can hold nothing but an address.
+    if (element.getElementsByTagName('*').length > 12) continue
+    const shown = element.innerText
     const whole = element.textContent?.replace(/\s/g, '') ?? ''
-    if (/^0x[0-9a-fA-F]{40}$/.test(whole)) text = text.replace(element.innerText, whole)
+    if (shown && /^0x[0-9a-fA-F]{40}$/.test(whole)) text = text.replace(shown, whole)
   }
-  const fields = document.querySelectorAll<HTMLInputElement>('input[readonly]')
-  return [text, ...[...fields].map(field => field.value)].join('\n')
+  const fields = [...document.querySelectorAll<HTMLInputElement>('input[readonly]')]
+  const visible = fields.filter(field =>
+    field.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+  )
+  return [text, ...visible.map(field => field.value)].join('\n')
 }
 
 const RATE_LIMIT = { maxPerSecond: 10, burstCapacity: 20 }

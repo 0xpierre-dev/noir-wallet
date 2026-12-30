@@ -204,7 +204,7 @@ export function createZecPaymentPort(
 
     async discard(quoteId) {
       const planId = instantPlanId(quoteId)
-      if (planId === null) return
+      if (planId === null) return zcash.discard(quoteId)
       approvals.delete(planId)
       await deps.coordinator()?.cancel(planId)
     }

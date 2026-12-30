@@ -272,6 +272,8 @@ export interface TaskFundingZcashStatus {
   readonly seen?: true
   // The ZEC arrived and is being exchanged.
   readonly swapping?: true
+  // The status could not be read, which says nothing about the payment.
+  readonly unread?: true
   readonly expiresAt: number
 }
 

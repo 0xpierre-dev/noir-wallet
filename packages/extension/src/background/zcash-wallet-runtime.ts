@@ -2731,6 +2731,24 @@ export class BackgroundZcashWalletRuntime {
     walletId?: string,
     accountId?: string
   ): Promise<AccountAddresses> {
+    return this.deriveShieldedReceiveAddress(walletId, accountId, true)
+  }
+
+  /**
+   * A shielded address of the account that nobody has seen yet. It joins the address history, and
+   * the account keeps showing its current address.
+   */
+  async createShieldedRefundAddress(walletId: string, accountId: string): Promise<string> {
+    const { shielded } = await this.deriveShieldedReceiveAddress(walletId, accountId, false)
+    await flushWalletStore()
+    return shielded
+  }
+
+  private async deriveShieldedReceiveAddress(
+    walletId: string | undefined,
+    accountId: string | undefined,
+    makeCurrent: boolean
+  ): Promise<AccountAddresses> {
     if (!this.password) {
       throw new Error('Wallet is locked')
     }
@@ -2771,16 +2789,16 @@ export class BackgroundZcashWalletRuntime {
 
       await this.persistWalletDb(wid)
       this.store.updateAccountInWallets(wid, aid, {
-        addresses: updatedAddresses,
+        ...(makeCurrent ? { addresses: updatedAddresses } : {}),
         networkShieldedReceiveAddressHistory: {
           ...account.networkShieldedReceiveAddressHistory,
           [this.network]: shieldedAddressHistory
         }
       })
-      logger.log('Rotated shielded receive address', wid, aid)
+      if (makeCurrent) logger.log('Rotated shielded receive address', wid, aid)
     })
 
-    this.requestSync()
+    if (makeCurrent) this.requestSync()
     return updatedAddresses
   }
 

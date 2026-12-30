@@ -62,7 +62,8 @@ function harness({ review = {}, plan = {}, balances, prepareError } = {}) {
   const zcash = {
     balances: async () => ({ shielded: '1', transparent: '2' }),
     quote: async request => ({ quoteId: 'zcash-quote', request }),
-    send: async (_scope, quoteId) => calls.push(['zcash-send', quoteId])
+    send: async (_scope, quoteId) => calls.push(['zcash-send', quoteId]),
+    discard: async quoteId => calls.push(['zcash-discard', quoteId])
   }
   const port = createZecPaymentPort(zcash, {
     coordinator: () => coordinator,
@@ -141,6 +142,7 @@ test('instant ZEC reports delivery, and counts as sent from its signature on', a
   expect(await port.wasSent(scope, quoteId)).toBe(false)
 
   await port.send(scope, 'zcash-quote')
-  await port.discard('zcash-quote')
   expect(calls.at(-1)).toEqual(['zcash-send', 'zcash-quote'])
+  await port.discard('zcash-quote')
+  expect(calls.at(-1)).toEqual(['zcash-discard', 'zcash-quote'])
 })

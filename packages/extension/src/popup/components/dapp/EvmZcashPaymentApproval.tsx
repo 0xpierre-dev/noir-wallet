@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { getZcashChainId } from '@/core/chains/registry'
 import { useTranslation } from '@/i18n'
-import { formatSortAddress } from '@/lib/format'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { cn } from '@/lib/utils'
 import { submitApprovalWindow } from '@/popup/services/approval-submit'
@@ -26,11 +25,7 @@ import { TransactionProgressSteps } from '../transaction/TransactionProgressStep
 import { TransactionReferenceValue } from '../transaction/TransactionReferenceValue'
 import { Button } from '../ui/button'
 import { ApprovalWindowLayout } from './ApprovalWindowLayout'
-import {
-  ApprovalDetailCard,
-  DAppNetworkCard,
-  DAppRequestHeader
-} from './ApprovalRequestPresentation'
+import { ApprovalDetailCard, DAppRequestHeader } from './ApprovalRequestPresentation'
 
 interface EvmZcashPaymentApprovalProps {
   readonly data: unknown
@@ -144,6 +139,9 @@ function PaymentRoute({
           <p className="mt-0.5 text-lg font-semibold leading-6">
             <AmountDisplay value={payment.zec} symbol="ZEC" profile="fee" />
           </p>
+          {payment.usd !== null && (
+            <p className="text-xs text-muted">≈ ${payment.usd.toFixed(2)}</p>
+          )}
         </div>
         <div className="min-w-0 text-right">
           <p className="text-xs text-muted">
@@ -444,6 +442,11 @@ export function EvmZcashPaymentApproval(props: EvmZcashPaymentApprovalProps) {
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : t('dapp.payWithZecExpired'))
       setSending(false)
+      // The next try needs a quote that was not used yet.
+      await changeZcashPaymentSource(props.requestId, payment.source).then(
+        props.onDataChange,
+        () => {}
+      )
     }
   }
   const changeSource = async (source: ZcashPaymentSource) => {
@@ -521,11 +524,15 @@ export function EvmZcashPaymentApproval(props: EvmZcashPaymentApprovalProps) {
               />
             )}
             <ApprovalDetailCard ariaLabel={t('send.recipient')} className="py-3">
-              <div className="flex items-baseline justify-between gap-3">
+              <div>
                 <span className="text-sm text-muted">{t('send.recipient')}</span>
-                <span className="font-mono text-sm text-foreground/90" title={payment.recipient}>
-                  {formatSortAddress(payment.recipient)}
+                <span className="mt-1 block font-mono text-xs leading-5 break-all text-foreground/90">
+                  {payment.recipient}
                 </span>
+              </div>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-sm text-muted">{t('send.network')}</span>
+                <span className="text-sm text-foreground/90">{payment.chainName}</span>
               </div>
               {payment.fee !== null && payment.fee !== '0' && !paid && (
                 <div className="flex items-baseline justify-between gap-3">
@@ -536,9 +543,6 @@ export function EvmZcashPaymentApproval(props: EvmZcashPaymentApprovalProps) {
                 </div>
               )}
             </ApprovalDetailCard>
-            {payment.purpose === 'funding' && (
-              <DAppNetworkCard chain={payment.iconChain} network={payment.chainName} />
-            )}
             {short ? (
               <InlineError
                 tone="warning"

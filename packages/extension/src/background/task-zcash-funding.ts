@@ -42,6 +42,10 @@ export interface TaskZcashFundingDeps {
   readonly getSwap: (quoteId: string) => Promise<NativeZecIntentsSwapReview>
   // Whether a transaction already took this quote.
   readonly wasClaimed: (quoteId: string) => Promise<boolean>
+  // Forgets a quote that no transaction took.
+  readonly cancelSwap?: (quoteId: string) => Promise<unknown>
+  // 1Click publishes the refund address of a payment, so a payment gets one of its own.
+  readonly createRefundAddress?: (account: TaskZcashAccount) => Promise<string>
   // The fee for sending this much ZEC to this address, at the standard tier.
   readonly estimateFee: (
     account: TaskZcashAccount,
@@ -116,6 +120,7 @@ export interface ZcashFundingPort extends TaskFundingZcashPort {
   balances(scope: ZcashFundingScope): Promise<ZcashBalances>
   // Whether the quoted ZEC was handed over for broadcast.
   wasSent(scope: ZcashFundingScope, quoteId: string): Promise<boolean>
+  discard(quoteId: string): Promise<void>
 }
 
 const NOT_SENT =
@@ -130,6 +135,16 @@ export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): ZcashFun
   const now = deps.now ?? Date.now
   // The fee each quote was shown with, so the send never pays more than the user approved.
   const fees = new Map<string, TaskZcashFee>()
+  // The unused refund address of each account: a rejected quote leaves it for the next one.
+  const refundAddresses = new Map<string, string>()
+
+  const refundAddressFor = async (account: TaskZcashAccount): Promise<string> => {
+    const known = refundAddresses.get(account.accountKey)
+    if (known || !deps.createRefundAddress) return known ?? account.shieldedAddress
+    const created = await deps.createRefundAddress(account)
+    refundAddresses.set(account.accountKey, created)
+    return created
+  }
 
   const requireAccount = async (scope: ZcashFundingScope): Promise<TaskZcashAccount> => {
     const account = await deps.readAccount()
@@ -179,7 +194,12 @@ export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): ZcashFun
           protocolAssetId: destination.protocolAssetId,
           recipient: input.recipient
         },
-        refundAddress: source === 'shielded' ? account.shieldedAddress : account.transparentAddress,
+        refundAddress:
+          source === 'transparent'
+            ? account.transparentAddress
+            : input.source
+              ? await refundAddressFor(account)
+              : account.shieldedAddress,
         recipientType: 'DESTINATION_CHAIN',
         fundingSource: source,
         slippageBps: input.slippageBps
@@ -194,7 +214,10 @@ export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): ZcashFun
       ) {
         throw new Error('Zcash funding quote does not match the request')
       }
-      const fee = await quoteFee(account, review, source)
+      const fee = await quoteFee(account, review, source).catch(async error => {
+        await deps.cancelSwap?.(review.quoteId).catch(() => {})
+        throw error
+      })
       fees.set(review.quoteId, fee)
       return Object.freeze({
         quoteId: review.quoteId,
@@ -209,11 +232,12 @@ export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): ZcashFun
     async send(scope, quoteId): Promise<void> {
       const account = await requireAccount(scope)
       const approved = fees.get(quoteId)
-      if (!approved) throw new Error('The Zcash funding quote is unavailable; review it again')
+      if (!approved)
+        throw new ZecNotSentError('The Zcash funding quote is unavailable; review it again')
       fees.delete(quoteId)
       const review = await deps.getSwap(quoteId)
       if (review.expiresAt <= now())
-        throw new Error('The Zcash funding quote expired; review it again')
+        throw new ZecNotSentError('The Zcash funding quote expired; review it again')
       const source: ZcashPaymentSource =
         review.fundingSource === 'transparent' ? 'transparent' : 'shielded'
       // A fee quote lives a short while; a fresh one may not cost more than the one approved.
@@ -222,8 +246,9 @@ export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): ZcashFun
           ? approved
           : await deps.estimateFee(account, review.depositAddress, review.amountZats, source)
       if (BigInt(fee.feeZats) > BigInt(approved.feeZats)) {
-        throw new Error('The Zcash network fee went up; review the funding again')
+        throw new ZecNotSentError('The Zcash network fee went up; review the funding again')
       }
+      refundAddresses.delete(account.accountKey)
       const transactionId = await deps.addTransaction(account, review, zatsToZec(fee.feeZats))
       let completion: TaskZcashCompletion | null = null
       const stop = deps.observeCompletion(account, transactionId, result => {
@@ -268,6 +293,7 @@ export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): ZcashFun
       return Object.freeze({
         state,
         expiresAt: review.expiresAt,
+        ...(status ? {} : { unread: true as const }),
         ...(status?.status === 'KNOWN_DEPOSIT_TX' ? { seen: true as const } : {}),
         ...(status?.status === 'PROCESSING' ? { swapping: true as const } : {}),
         ...(destinationHash && /^0x[0-9a-fA-F]{64}$/.test(destinationHash)
@@ -283,6 +309,11 @@ export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): ZcashFun
     async wasSent(scope, quoteId) {
       await requireAccount(scope)
       return deps.wasClaimed(quoteId)
+    },
+
+    async discard(quoteId) {
+      fees.delete(quoteId)
+      await deps.cancelSwap?.(quoteId)
     }
   }
 }
