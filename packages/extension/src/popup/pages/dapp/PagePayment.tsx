@@ -146,6 +146,9 @@ export function PagePayment() {
               onChange={event => setAmount(event.target.value)}
               inputMode="decimal"
               placeholder="0.00"
+              endContent={
+                asset && <span className="text-sm font-medium text-foreground">{asset.symbol}</span>
+              }
               aria-invalid={asset !== null && amount !== '' && !amountRaw}
               className="h-12 text-lg font-semibold tabular-nums text-foreground md:text-lg"
             />
@@ -158,7 +161,7 @@ export function PagePayment() {
             className="w-full"
             disabled={loading || paying || !validAddress || !amountRaw}
           >
-            {paying ? t('dapp.payPagePreparing') : t('dapp.payWithZec')}
+            {paying ? t('dapp.payPagePreparing') : t('common.continue')}
           </Button>
         </div>
       </form>
