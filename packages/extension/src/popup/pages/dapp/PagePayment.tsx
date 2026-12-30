@@ -3,6 +3,10 @@ import { Icon } from '@iconify/react'
 import type { PagePaymentAsset, PagePaymentView } from '@/config/page-zec-payment'
 import { useTranslation } from '@/i18n'
 import {
+  isExtensionPromptOpen,
+  returnHomeAfterPrompt
+} from '@/popup/services/extension-prompt-surface'
+import {
   pagePaymentAmountRaw,
   payPageWithZec,
   readPagePayment
@@ -55,7 +59,10 @@ export function PagePayment() {
         recipient: address,
         amountRaw
       })
-      if (sent) navigate('/')
+      if (!sent) return
+      // In the side panel, the progress of the payment has taken this page's place.
+      if (isExtensionPromptOpen()) returnHomeAfterPrompt()
+      else navigate('/')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('dapp.payPageFailed'))
     } finally {
