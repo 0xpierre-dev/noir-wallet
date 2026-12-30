@@ -4,6 +4,7 @@ import { getZcashChainId } from '@/core/chains/registry'
 import { useTranslation } from '@/i18n'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { cn } from '@/lib/utils'
+import { zcashFundingLabels } from '@/popup/services/account-network-presentation'
 import { submitApprovalWindow } from '@/popup/services/approval-submit'
 import { formatChainTransactionExplorerUrl } from '@/popup/services/chain-explorer'
 import type { DAppSite } from '@/popup/services/dapp-site'
@@ -25,7 +26,6 @@ import { TokenIcon } from '../tokens/TokenIcon'
 import { TransactionProgressSteps } from '../transaction/TransactionProgressSteps'
 import { TransactionReferenceValue } from '../transaction/TransactionReferenceValue'
 import { Button } from '../ui/button'
-import { ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
 import { ApprovalWindowLayout } from './ApprovalWindowLayout'
 import { ApprovalDetailCard, DAppRequestHeader } from './ApprovalRequestPresentation'
 
@@ -178,11 +178,7 @@ function SourceSelector({
             source: 'instant' as const,
             balance: instant,
             icon: 'lucide:zap',
-            badge: (
-              <span className="inline-flex shrink-0 items-center rounded-full border border-transparent bg-success/10 px-1.5 py-0.5 text-[10px] font-medium leading-3 text-success">
-                {t('dapp.instantZec')}
-              </span>
-            ),
+            label: t('dapp.instantZec'),
             provider: 'near-confidential' as const,
             detail: `${SHIELD_PROVIDERS['near-confidential'].name} · ${t('dapp.inSeconds')}`
           }
@@ -191,7 +187,7 @@ function SourceSelector({
       source: 'shielded' as const,
       balance: shielded,
       icon: 'noir:shield-assets',
-      badge: <ZcashFundingBadge source="shielded" />,
+      label: zcashFundingLabels.shielded,
       provider: 'zcash-shield' as const,
       detail: SHIELD_PROVIDERS['zcash-shield'].name
     },
@@ -199,14 +195,14 @@ function SourceSelector({
       source: 'transparent' as const,
       balance: transparent,
       icon: 'noir:public-assets',
-      badge: <ZcashFundingBadge source="transparent" />,
+      label: zcashFundingLabels.transparent,
       provider: null,
       detail: t('portfolio.public')
     }
   ]
   return (
     <div role="radiogroup" aria-label={t('dapp.payFrom')} className="space-y-1.5">
-      {options.map(({ source, balance, icon, badge, provider, detail }) => {
+      {options.map(({ source, balance, icon, label, provider, detail }) => {
         const selected = current === source
         return (
           <button
@@ -233,7 +229,16 @@ function SourceSelector({
                   className={source === 'transparent' ? '' : 'text-success'}
                   aria-hidden="true"
                 />
-                {badge}
+                <span
+                  className={cn(
+                    'rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-3',
+                    source === 'transparent'
+                      ? 'bg-muted/15 text-muted'
+                      : 'bg-success/10 text-success'
+                  )}
+                >
+                  {label}
+                </span>
               </span>
               <span className="mt-1 flex items-center gap-1.5 text-xs text-muted">
                 {provider && <ShieldProviderLogo provider={provider} size={16} />}
