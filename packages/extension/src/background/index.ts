@@ -329,6 +329,7 @@ import {
 import {
   computeEvmSigningPayloadFingerprint,
   createConfiguredEvmRpcClient,
+  loadActiveEvmPortfolioContext,
   EvmRpcError,
   evmStationEstimateOverrideBalance,
   isEvmStateOverrideUnsupported,
@@ -419,6 +420,9 @@ import {
 import type { TaskFundingLoopService } from './task-funding-loop'
 import { createEvmDAppZcashPaymentPort, resolveZcashPaymentAsset } from './evm-dapp-zcash-payment'
 import type { SiteZecFundingRequest } from '@/config/site-zec-funding'
+import type { PagePaymentRequest } from '@/config/page-zec-payment'
+import type { PagePaymentRead } from '@/lib/page-payment'
+import { createPageZecPayments } from './page-zec-payment'
 import { createZecPaymentPort } from './zec-payment-sources'
 import { ChromeZcashPaymentStore } from './evm-dapp-zcash-payment-store'
 import { createTaskZcashFundingPort, type TaskZcashAccount } from './task-zcash-funding'
@@ -5581,6 +5585,24 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     return true
   }
 
+  if (message.type === 'READ_PAGE_PAYMENT') {
+    void multichainRuntimeReady
+      .then(() => pageZecPayments.read())
+      .then(view => sendResponse({ view }))
+      .catch(() => sendResponse({ view: null }))
+    return true
+  }
+
+  if (message.type === 'PAY_PAGE_WITH_ZEC') {
+    void multichainRuntimeReady
+      .then(() => pageZecPayments.pay(message as unknown as PagePaymentRequest))
+      .then(sent => sendResponse({ success: true, sent }))
+      .catch(error =>
+        sendResponse({ error: error instanceof Error ? error.message : 'ZEC could not be sent' })
+      )
+    return true
+  }
+
   if (message.type === 'ADD_SITE_FUNDS_WITH_ZEC') {
     void multichainRuntimeReady
       .then(async () => {
@@ -8677,6 +8699,56 @@ const zcashPaymentPort = createEvmDAppZcashPaymentPort({
       chainId,
       tokenContract
     )
+})
+
+const pageZecPayments = createPageZecPayments({
+  port: zcashPaymentPort,
+  networks: () => resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings()),
+  tokens: () => intentsFullCatalogTokens,
+  readAccount: async () => {
+    const account = await readTaskZcashAccount()
+    if (!account || !(await credentialSession.hasUnlockSession())) return null
+    const wallet = useWalletStore.getState().wallets.find(item => item.id === account.walletId)
+    if (account.network !== 'mainnet' || (wallet?.keySource ?? 'software') !== 'software') {
+      return null
+    }
+    const evm = await loadActiveEvmPortfolioContext(walletStorageRepository, 'eip155:1')
+    return {
+      scope: {
+        network: account.network,
+        keyDomainId: account.walletId,
+        accountId: account.accountId
+      },
+      addresses: evm ? [evm.chainAccount.identity.value] : []
+    }
+  },
+  readTab: async id => {
+    const [tab] =
+      id === undefined
+        ? await chrome.tabs.query({ active: true, currentWindow: true })
+        : [await chrome.tabs.get(id).catch(() => undefined)]
+    if (tab?.id === undefined || !/^https?:/.test(tab.url ?? '')) return null
+    const tabId = tab.id
+    return {
+      id: tabId,
+      origin: new URL(tab.url!).origin,
+      windowId: tab.windowId,
+      favIconUrl: tab.favIconUrl,
+      read: () =>
+        chrome.tabs.sendMessage(
+          tabId,
+          { type: 'NOIR_PAGE_PAYMENT' },
+          { frameId: 0 }
+        ) as Promise<PagePaymentRead | null>
+    }
+  },
+  getCode: (network, address) =>
+    createConfiguredEvmRpcClient(DEFAULT_NETWORK, network).getCode(address),
+  requestApproval: (tab, data, handlers) =>
+    dappHandler.requestExternalApproval(tab.origin, 'evmZcashPayment', data, {
+      ...handlers,
+      sourceWindowId: tab.windowId
+    })
 })
 
 async function handleBackgroundZcashTx(params: {

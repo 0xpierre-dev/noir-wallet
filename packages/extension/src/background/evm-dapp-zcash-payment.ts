@@ -146,6 +146,44 @@ export function resolveZcashPaymentAsset(
     : null
 }
 
+export interface ZcashPaymentReviewHandlers {
+  readonly onZecSourceChange: (source: ZecPaymentSource) => Promise<unknown>
+  readonly onSubmit: (quoteId: unknown) => Promise<unknown>
+}
+
+/** Shows the payment window until it is paid or closed. Resolves with whether ZEC was sent. */
+export async function reviewZcashPayment(input: {
+  readonly payment: EvmDAppZcashPayment
+  readonly data: Readonly<Record<string, unknown>>
+  readonly show: (
+    data: Readonly<Record<string, unknown>>,
+    handlers: ZcashPaymentReviewHandlers
+  ) => Promise<unknown>
+  readonly beforeSend: () => Promise<void>
+}): Promise<boolean> {
+  const { payment, data, show, beforeSend } = input
+  const review = () => ({ ...data, ...payment.approvalData() })
+  let sent = false
+  try {
+    await show(review(), {
+      onZecSourceChange: async source => {
+        await payment.select(source)
+        return review()
+      },
+      onSubmit: async quoteId => {
+        await beforeSend()
+        await payment.send(quoteId)
+        // An undefined answer would not reach the window.
+        return null
+      }
+    })
+  } finally {
+    // Only sent ZEC counts: a window that closes while sending still paid.
+    sent = await payment.close()
+  }
+  return sent
+}
+
 async function paymentId(input: EvmDAppZcashPaymentInput): Promise<string> {
   const value = JSON.stringify([
     input.purpose,

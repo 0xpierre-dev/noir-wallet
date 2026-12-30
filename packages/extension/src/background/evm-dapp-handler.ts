@@ -49,10 +49,11 @@ import type {
   EvmDAppPrivateTransferPreparation
 } from './evm-dapp-private-transfer'
 import type { ZecPaymentSource } from './zec-payment-sources'
-import type {
-  EvmDAppZcashPayment,
-  EvmDAppZcashPaymentInput,
-  EvmDAppZcashPaymentPort
+import {
+  reviewZcashPayment,
+  type EvmDAppZcashPayment,
+  type EvmDAppZcashPaymentInput,
+  type EvmDAppZcashPaymentPort
 } from './evm-dapp-zcash-payment'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { decodeErc20CalldataRequest } from '@/infrastructure/chains/evm/evm-contract-call-classification'
@@ -1102,30 +1103,16 @@ export class BackgroundEvmDAppHandler {
     input: EvmDAppZcashPaymentInput,
     payment: EvmDAppZcashPayment
   ): Promise<string> {
-    const review = () => ({
-      ...this.zcashPaymentNetwork(),
-      ...payment.approvalData(),
-      ...dappApprovalMetadata(tabInfo)
+    const sent = await reviewZcashPayment({
+      payment,
+      data: { ...this.zcashPaymentNetwork(), ...dappApprovalMetadata(tabInfo) },
+      show: (data, handlers) =>
+        this.options.approval.requestExternalApproval(origin, 'evmZcashPayment', data, handlers),
+      beforeSend: async () => {
+        await this.requireUnchangedExecutionIdentity(origin, active)
+        await requireOpenPage(tabInfo)
+      }
     })
-    let sent = false
-    try {
-      await this.options.approval.requestExternalApproval(origin, 'evmZcashPayment', review(), {
-        onZecSourceChange: async source => {
-          await payment.select(source)
-          return review()
-        },
-        onSubmit: async quoteId => {
-          await this.requireUnchangedExecutionIdentity(origin, active)
-          await requireOpenPage(tabInfo)
-          await payment.send(quoteId)
-          // An undefined answer would not reach the window.
-          return null
-        }
-      })
-    } finally {
-      // Only sent ZEC counts: a window that closes while sending still paid.
-      sent = await payment.close()
-    }
     if (!sent) throw new Eip1193ProviderError(4001, 'User rejected the ZEC payment.')
     return this.answerZcashPayment(tabInfo, input, payment.settle())
   }

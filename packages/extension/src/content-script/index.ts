@@ -4,6 +4,7 @@
  */
 
 import { canInjectDappProvider } from '@/core/dapp/access-policy'
+import { readPagePayments } from '@/lib/page-payment'
 import {
   DAPP_RUNTIME_METHODS,
   getOwnExtensionSenderContext,
@@ -12,6 +13,20 @@ import {
   type DAppRuntimeRequestMessage,
   type NoirRuntimeEventMessage
 } from '@/lib/runtime-message-security'
+
+const MAX_PAGE_TEXT = 200_000
+
+/** The page's visible text, with addresses back in one piece when their parts are styled apart. */
+function readPageText(): string {
+  let text = document.body.innerText.slice(0, MAX_PAGE_TEXT)
+  for (const element of document.body.querySelectorAll<HTMLElement>('*')) {
+    if (element.childElementCount === 0 || element.childElementCount > 6) continue
+    const whole = element.textContent?.replace(/\s/g, '') ?? ''
+    if (/^0x[0-9a-fA-F]{40}$/.test(whole)) text = text.replace(element.innerText, whole)
+  }
+  const fields = document.querySelectorAll<HTMLInputElement>('input[readonly]')
+  return [text, ...[...fields].map(field => field.value)].join('\n')
+}
 
 const RATE_LIMIT = { maxPerSecond: 10, burstCapacity: 20 }
 let tokenBucket = RATE_LIMIT.burstCapacity
@@ -377,6 +392,10 @@ function installBridge() {
       return
     if (message?.type === 'NOIR_FRAME_REQUEST' && !embedded) {
       respond(consumeToken(message.chainId, message.method) ? window.location.origin : null)
+      return
+    }
+    if (message?.type === 'NOIR_PAGE_PAYMENT' && !embedded) {
+      respond(readPagePayments(readPageText()))
       return
     }
     if (message?.type === 'NOIR_PAGE_CHECK') {

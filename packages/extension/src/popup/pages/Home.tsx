@@ -7,6 +7,7 @@ import { DAppConnectPrompt } from '../components/dapp/DAppConnectPrompt'
 import { ConnectedDAppBar } from '../components/dapp/ConnectedDAppBar'
 import { HomeDAppList } from '../components/dapp/HomeDAppList'
 import type { useAccountSwitch } from '../hooks/useAccountSwitch'
+import { useActiveWebPage } from '@/popup/hooks/useActiveWebPage'
 import { useIncognitoSetup } from '@/popup/hooks/useIncognitoSetup'
 import { addIncognitoNetworkPath } from '@/popup/services/account-network-presentation'
 import { availableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
@@ -516,6 +517,7 @@ export function Home({
     query.set('balanceDomain', assetDomain)
     navigate.navigate(`/swap?${query.toString()}`)
   }
+  const canPayPage = useActiveWebPage() && canSwapNativeZec && !hardwareWallet
   const canAddSiteFunds = (chainId: string) =>
     canSwapNativeZec &&
     !hardwareWallet &&
@@ -1193,6 +1195,17 @@ export function Home({
         </div>
       </div>
 
+      {!switchingTo && canPayPage && (
+        <button
+          type="button"
+          onClick={() => navigate.navigate('/pay-page')}
+          className="wallet-interactive relative z-10 flex h-11 shrink-0 items-center gap-2 border-t border-border bg-background px-4 text-left text-sm font-medium hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+        >
+          <Icon icon="lucide:scan-line" width={16} height={16} className="text-primary" />
+          <span className="min-w-0 flex-1 truncate">{t('dapp.payPage')}</span>
+          <Icon icon="lucide:chevron-right" width={16} height={16} className="text-muted" />
+        </button>
+      )}
       {!switchingTo && connectedDApp && currentAccountAuthorized && (
         <ConnectedDAppBar
           dapp={connectedDApp}

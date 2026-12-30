@@ -489,6 +489,35 @@ export const dappMessages = {
   ],
   usePayment: ['Use payment', '이 결제 사용', '使用此付款'],
   newPurchase: ['New purchase', '새 구매', '新購買'],
+  payPage: ['Pay this page with ZEC', 'ZEC로 이 페이지 결제', '用 ZEC 支付此頁面'],
+  payPageRead: ['Read the page again', '페이지 다시 읽기', '重新讀取頁面'],
+  payPageReading: ['Reading the page…', '페이지를 읽는 중…', '正在讀取頁面…'],
+  payPageFound: [
+    'Found on {site}. Check it against the page before you pay.',
+    '{site}에서 찾았습니다. 결제하기 전에 페이지와 비교해 확인하세요.',
+    '在 {site} 上找到。付款前請與頁面核對。'
+  ],
+  payPageNotFound: [
+    'No payment address found. Copy it from the page.',
+    '결제 주소를 찾지 못했습니다. 페이지에서 복사하세요.',
+    '找不到付款地址。請從頁面複製。'
+  ],
+  payPageAddress: ['Pay to', '받는 주소', '付款至'],
+  payPageOtherAddress: [
+    'This is not the address on the page.',
+    '페이지에 있는 주소와 다릅니다.',
+    '這不是頁面上的地址。'
+  ],
+  payPageCurrency: ['Currency and network', '통화 및 네트워크', '幣種與網路'],
+  payPageChoose: ['Choose', '선택', '選擇'],
+  payPageNetworkNote: [
+    'Must match the page. Funds sent on another network can be lost.',
+    '페이지와 일치해야 합니다. 다른 네트워크로 보내면 자금을 잃을 수 있습니다.',
+    '必須與頁面一致。透過其他網路送出的資金可能遺失。'
+  ],
+  payPageAmount: ['Exact amount', '정확한 금액', '確切金額'],
+  payPagePreparing: ['Preparing…', '준비 중…', '準備中…'],
+  payPageFailed: ['ZEC could not be sent', 'ZEC를 보낼 수 없습니다', '無法送出 ZEC'],
   addFundsWithZec: ['Fund {network} with ZEC', 'ZEC로 {network} 충전', '用 ZEC 儲值 {network}'],
   addFundsFailed: ['ZEC could not be added', 'ZEC를 추가할 수 없습니다', '無法加入 ZEC'],
   fundGas: ['Fund gas', '가스비 충전', '補充 Gas 費'],
