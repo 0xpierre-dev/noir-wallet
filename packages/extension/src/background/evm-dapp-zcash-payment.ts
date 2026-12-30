@@ -27,7 +27,7 @@ const DEFAULT_WAIT_MS = 30 * 60_000
 const UNPAID_AFTER_MS = 60 * 60_000
 // 1Click refuses to deliver less than about a dollar to an EVM chain.
 const MINIMUM_FUNDING_USD = 2
-// Fees, slippage and prices a few minutes old explain a gap up to here. Beyond it, the quote is bad.
+// Beyond fees, slippage and slightly old prices, the quote is bad.
 const MAXIMUM_COST_RATIO = 1.15
 const MAXIMUM_COST_MARGIN_USD = 1
 // A quote shown again must leave time to read it and pay.
@@ -53,18 +53,16 @@ export interface EvmDAppZcashPaymentInput {
 }
 
 export interface EvmDAppZcashPayment {
-  /** What the approval window shows for the selected source. */
   readonly approvalData: () => Readonly<Record<string, unknown>>
   readonly select: (source: ZecPaymentSource) => Promise<void>
   /** Sends the ZEC of the quote the user approved. Rejects only when nothing was sent. */
   readonly send: (quoteId: unknown) => Promise<void>
-  /** Resolves with the transaction that paid the recipient. */
   readonly settle: () => Promise<string>
   /** Ends the review and resolves with whether ZEC was sent. Nothing can be sent afterwards. */
   readonly close: () => Promise<boolean>
 }
 
-export type EarlierZcashPayment =
+type EarlierZcashPayment =
   | { readonly state: 'pending'; readonly settle: () => Promise<string> }
   | {
       readonly state: 'delivered'
@@ -83,15 +81,14 @@ export interface EvmDAppZcashPaymentPort {
   readonly recover: () => Promise<void>
 }
 
-export interface ZcashPaymentAsset extends TaskFundingAsset {
+interface ZcashPaymentAsset extends TaskFundingAsset {
   readonly iconUrl?: string
 }
 
-export interface EvmDAppZcashPaymentDeps {
+interface EvmDAppZcashPaymentDeps {
   readonly zcash: ZecPaymentPort
   readonly store: ZcashPaymentStore
   readonly resolveAsset: (chainId: string, tokenContract: string | null) => ZcashPaymentAsset | null
-  // The dollar price 1Click gives an asset, by its protocol ID.
   readonly readPrice: (protocolAssetId: string) => Promise<number | null>
   readonly pollMs?: number
   readonly waitMs?: number
@@ -209,10 +206,7 @@ async function paymentId(input: EvmDAppZcashPaymentInput): Promise<string> {
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-/**
- * Pays a transfer requested by a site from the account's own ZEC. 1Click delivers the exact amount
- * to the recipient on the site's chain, so the site needs no Zcash support.
- */
+/** Pays a site's transfer with ZEC: 1Click delivers the exact amount on the site's chain. */
 export function createEvmDAppZcashPaymentPort(
   deps: EvmDAppZcashPaymentDeps
 ): EvmDAppZcashPaymentPort {
@@ -220,6 +214,14 @@ export function createEvmDAppZcashPaymentPort(
   const settling = new Map<string, Promise<string>>()
   // One review at a time for each site, by its origin.
   const reviewing = new Set<string>()
+  const requireNoReview = (origin: string) => {
+    if (reviewing.has(origin)) {
+      throw new Eip1193ProviderError(
+        -32002,
+        'A payment for this site is already open in Noir Wallet.'
+      )
+    }
+  }
 
   const follow = async (record: ZcashPaymentRecord): Promise<string> => {
     const { id, quoteId, scope } = record
@@ -290,12 +292,7 @@ export function createEvmDAppZcashPaymentPort(
   return {
     async resume(input) {
       const id = await paymentId(input)
-      if (reviewing.has(input.origin)) {
-        throw new Eip1193ProviderError(
-          -32002,
-          'A payment for this site is already open in Noir Wallet.'
-        )
-      }
+      requireNoReview(input.origin)
       const record = await store.get(id)
       if (!record || record.answered) return null
       if (Date.now() - record.createdAt > ZCASH_PAYMENT_RETENTION_MS) {
@@ -318,12 +315,7 @@ export function createEvmDAppZcashPaymentPort(
       const asset = deps.resolveAsset(input.chainId, input.tokenContract)
       if (!asset) return null
       const id = await paymentId(input)
-      if (reviewing.has(input.origin)) {
-        throw new Eip1193ProviderError(
-          -32002,
-          'A payment for this site is already open in Noir Wallet.'
-        )
-      }
+      requireNoReview(input.origin)
       reviewing.add(input.origin)
       const { scope } = input
       let amountRaw = input.amountRaw
@@ -411,7 +403,6 @@ export function createEvmDAppZcashPaymentPort(
         }
       }
 
-      /** The fastest source that can pay. */
       const quoteBest = async (balances: ZecPaymentBalances): Promise<Quoted> => {
         if (BigInt(balances.instant ?? '0') > 0n) {
           const instant = await quote('instant', balances).catch(() => null)

@@ -20,10 +20,12 @@ import { finishExtensionPrompt } from '@/popup/services/extension-prompt-surface
 import type { TransactionProgressStep } from '@/popup/services/transaction-progress'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { InlineError } from '../common/InlineError'
+import { SHIELD_PROVIDERS, ShieldProviderLogo } from '../portfolio/shield-providers'
 import { TokenIcon } from '../tokens/TokenIcon'
 import { TransactionProgressSteps } from '../transaction/TransactionProgressSteps'
 import { TransactionReferenceValue } from '../transaction/TransactionReferenceValue'
 import { Button } from '../ui/button'
+import { ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
 import { ApprovalWindowLayout } from './ApprovalWindowLayout'
 import { ApprovalDetailCard, DAppRequestHeader } from './ApprovalRequestPresentation'
 
@@ -48,7 +50,6 @@ const ROUTE_PROGRESS: Readonly<Record<ZcashPaymentProgress, number>> = {
   failed: 65
 }
 
-/** The ZEC that leaves and the exact amount that arrives, joined by the route between them. */
 function PaymentRoute({
   payment,
   state,
@@ -175,27 +176,37 @@ function SourceSelector({
       : [
           {
             source: 'instant' as const,
+            balance: instant,
             icon: 'lucide:zap',
-            label: t('dapp.instantZec'),
-            balance: instant
+            badge: (
+              <span className="inline-flex shrink-0 items-center rounded-full border border-transparent bg-success/10 px-1.5 py-0.5 text-[10px] font-medium leading-3 text-success">
+                {t('dapp.instantZec')}
+              </span>
+            ),
+            provider: 'near-confidential' as const,
+            detail: `${SHIELD_PROVIDERS['near-confidential'].name} · ${t('dapp.inSeconds')}`
           }
         ]),
     {
       source: 'shielded' as const,
-      icon: 'lucide:shield-check',
-      label: t('dapp.shieldedZec'),
-      balance: shielded
+      balance: shielded,
+      icon: 'noir:shield-assets',
+      badge: <ZcashFundingBadge source="shielded" />,
+      provider: 'zcash-shield' as const,
+      detail: SHIELD_PROVIDERS['zcash-shield'].name
     },
     {
       source: 'transparent' as const,
-      icon: 'lucide:eye',
-      label: t('dapp.transparentZec'),
-      balance: transparent
+      balance: transparent,
+      icon: 'noir:public-assets',
+      badge: <ZcashFundingBadge source="transparent" />,
+      provider: null,
+      detail: t('portfolio.public')
     }
   ]
   return (
-    <div role="radiogroup" aria-label={t('dapp.payFrom')} className="grid grid-cols-2 gap-2">
-      {options.map(({ source, icon, label, balance }) => {
+    <div role="radiogroup" aria-label={t('dapp.payFrom')} className="space-y-1.5">
+      {options.map(({ source, balance, icon, badge, provider, detail }) => {
         const selected = current === source
         return (
           <button
@@ -208,32 +219,38 @@ function SourceSelector({
               if (!selected) onChange(source)
             }}
             className={cn(
-              'wallet-interactive min-w-0 rounded-xl border px-3 py-2.5 text-left',
-              'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
-              source === 'instant' && 'col-span-2 flex items-center justify-between gap-3',
-              selected ? 'border-primary bg-primary/10' : 'border-border bg-card/35'
+              'flex min-h-14 w-full items-center gap-3 rounded-xl border bg-card px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed',
+              selected
+                ? 'border-primary shadow-[inset_0_0_0_2px_var(--color-background)]'
+                : 'border-transparent hover:border-primary/20 hover:bg-white/5'
             )}
           >
-            <span className="min-w-0">
-              <span className="flex items-center gap-1.5 text-sm font-medium">
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-1.5 text-sm">
                 <Icon
                   icon={icon}
-                  width={14}
-                  height={14}
+                  width={16}
+                  className={source === 'transparent' ? '' : 'text-success'}
                   aria-hidden="true"
-                  className={selected ? 'text-primary' : 'text-muted'}
                 />
-                {label}
+                {badge}
               </span>
-              <span className="mt-0.5 block text-xs text-muted">
-                {t('send.balance')} <AmountDisplay value={balance} symbol="ZEC" />
+              <span className="mt-1 flex items-center gap-1.5 text-xs text-muted">
+                {provider && <ShieldProviderLogo provider={provider} size={16} />}
+                <span className="truncate">{detail}</span>
               </span>
             </span>
-            {source === 'instant' && (
-              <span className="shrink-0 rounded-full bg-primary/15 px-2.5 py-1 text-xs font-medium text-primary">
-                {t('dapp.inSeconds')}
-              </span>
+            {selected && (
+              <Icon
+                icon="lucide:check"
+                width={16}
+                className="shrink-0 text-primary"
+                aria-hidden="true"
+              />
             )}
+            <span className="shrink-0 text-right text-sm">
+              <AmountDisplay value={balance} symbol="ZEC" />
+            </span>
           </button>
         )
       })}
@@ -330,8 +347,8 @@ function PaymentProgress({
                 ? t('dapp.stepStopped')
                 : ''
       }
-      // ZEC in NEAR Confidential is already past Zcash.
     })
+    // Instant payments wait for no Zcash block.
     .filter(step => !instant || step.id !== 'confirmed')
   const reference =
     destinationHash && payment.asset.assetId.includes('/')

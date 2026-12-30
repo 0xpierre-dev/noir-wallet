@@ -7,13 +7,7 @@ const MAX_RECORDS = 40
 // As long as the wallet keeps the quote itself.
 export const ZCASH_PAYMENT_RETENTION_MS = 24 * 60 * 60_000
 
-export type ZcashPaymentPhase =
-  | 'sending'
-  | 'confirming'
-  | 'swapping'
-  | 'delivered'
-  | 'refunded'
-  | 'failed'
+type ZcashPaymentPhase = 'sending' | 'confirming' | 'swapping' | 'delivered' | 'refunded' | 'failed'
 
 export interface ZcashPaymentRecord {
   readonly schemaVersion: 1
@@ -24,7 +18,6 @@ export interface ZcashPaymentRecord {
   readonly phase: ZcashPaymentPhase
   // 1Click noticed the payment before its block.
   readonly seen?: true
-  // When each phase began.
   readonly times?: Partial<Readonly<Record<ZcashPaymentPhase, number>>>
   readonly destinationHash?: string
   // The site has its answer, so the same request is a new payment.
@@ -50,7 +43,7 @@ export function zcashPaymentStorageKey(id: string): string {
   return `${PREFIX}${id}`
 }
 
-export function parseZcashPaymentRecord(value: unknown): ZcashPaymentRecord | null {
+function parseZcashPaymentRecord(value: unknown): ZcashPaymentRecord | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
   const record = value as ZcashPaymentRecord
   const { scope, approvalData } = record

@@ -2,7 +2,6 @@ import { ZEC_DECIMALS } from '@/config/wallet'
 import { getResponseErrorMessage } from '@/lib/errors'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 
-// `instant` is ZEC already held in NEAR Confidential.
 export type ZcashPaymentSource = 'instant' | 'shielded' | 'transparent'
 export type ZcashPaymentProgress =
   | 'sending'
@@ -15,7 +14,6 @@ export type ZcashPaymentProgress =
 export interface EvmZcashPaymentView {
   // The quote being approved. Missing while the selected source cannot cover the payment.
   readonly quoteId: string | null
-  // `funding` tops up the user's own account before a contract call.
   readonly purpose: 'payment' | 'funding'
   readonly amount: string
   readonly asset: Readonly<{
@@ -26,10 +24,8 @@ export interface EvmZcashPaymentView {
   }>
   readonly recipient: string
   readonly source: ZcashPaymentSource
-  // Spendable ZEC by source.
   readonly balances: Readonly<{ instant: string | null; shielded: string; transparent: string }>
   readonly zec: string
-  // What that ZEC is worth, when its price is known.
   readonly usd: number | null
   readonly fee: string | null
   readonly expiresAt: number | null
@@ -119,12 +115,11 @@ export interface ZcashPaymentStatus {
   readonly quoteId: string | null
   readonly seen: boolean
   readonly startedAt: number
-  // When each phase began.
   readonly times: Partial<Readonly<Record<ZcashPaymentProgress, number>>>
   readonly destinationHash: string | null
 }
 
-export function parseZcashPaymentStatus(value: unknown): ZcashPaymentStatus | null {
+function parseZcashPaymentStatus(value: unknown): ZcashPaymentStatus | null {
   if (!isRecord(value)) return null
   const phases = ['sending', 'confirming', 'swapping', 'delivered', 'refunded', 'failed'] as const
   const phase = phases.find(item => item === value.phase)

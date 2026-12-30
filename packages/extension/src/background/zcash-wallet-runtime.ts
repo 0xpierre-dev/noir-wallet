@@ -2734,10 +2734,7 @@ export class BackgroundZcashWalletRuntime {
     return this.deriveShieldedReceiveAddress(walletId, accountId, true)
   }
 
-  /**
-   * A shielded address of the account that nobody has seen yet. It joins the address history, and
-   * the account keeps showing its current address.
-   */
+  /** A new shielded address, while the account keeps showing its current one. */
   async createShieldedRefundAddress(walletId: string, accountId: string): Promise<string> {
     const { shielded } = await this.deriveShieldedReceiveAddress(walletId, accountId, false)
     await flushWalletStore()

@@ -8663,7 +8663,6 @@ const taskZcashFundingPort = createTaskZcashFundingPort({
     })
 })
 
-// Payments that sites ask for on EVM chains, made from the active account's ZEC.
 const zcashPaymentPort = createEvmDAppZcashPaymentPort({
   zcash: createZecPaymentPort(taskZcashFundingPort, {
     coordinator: () => confidentialFundingCoordinator,

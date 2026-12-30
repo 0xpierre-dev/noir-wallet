@@ -46,7 +46,6 @@ export interface TaskZcashFundingDeps {
   readonly cancelSwap?: (quoteId: string) => Promise<unknown>
   // 1Click publishes the refund address of a payment, so a payment gets one of its own.
   readonly createRefundAddress?: (account: TaskZcashAccount) => Promise<string>
-  // The fee for sending this much ZEC to this address, at the standard tier.
   readonly estimateFee: (
     account: TaskZcashAccount,
     to: string,
@@ -99,7 +98,6 @@ type TaskZcashFundingCoordinator = {
 
 export type ZcashPaymentSource = 'shielded' | 'transparent'
 
-/** ZEC that can be spent now from each source, in zatoshi. */
 export type ZcashBalances = Readonly<Record<ZcashPaymentSource, string>>
 
 export class InsufficientZecError extends Error {
@@ -112,7 +110,6 @@ export class InsufficientZecError extends Error {
 /** The send failed before anything reached the Zcash network. */
 export class ZecNotSentError extends Error {}
 
-/** Task funding, plus what a payment chosen by the user needs. */
 export interface ZcashFundingPort extends TaskFundingZcashPort {
   quote(
     input: Parameters<TaskFundingZcashPort['quote']>[0] & Readonly<{ source?: ZcashPaymentSource }>

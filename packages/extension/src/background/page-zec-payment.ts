@@ -18,7 +18,7 @@ import type { ZcashFundingScope } from './task-funding-loop'
 
 const STABLECOINS = new Set(['USDT', 'USDC'])
 
-export interface PagePaymentTab {
+interface PagePaymentTab {
   readonly id: number
   readonly origin: string
   readonly windowId?: number
@@ -26,7 +26,7 @@ export interface PagePaymentTab {
   readonly read: () => Promise<PagePaymentRead | null>
 }
 
-export interface PageZecPaymentDeps {
+interface PageZecPaymentDeps {
   readonly port: Pick<EvmDAppZcashPaymentPort, 'prepare' | 'resume'>
   readonly networks: () => readonly EvmNetworkConfig[]
   readonly tokens: () => readonly SwapToken[]
@@ -131,7 +131,6 @@ export function createPageZecPayments(deps: PageZecPaymentDeps) {
       }
     },
 
-    /** Resolves with whether ZEC was sent. */
     async pay(request: PagePaymentRequest): Promise<boolean> {
       const checked = shown
       const account = await deps.readAccount()

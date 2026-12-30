@@ -15,8 +15,7 @@ export interface PagePaymentView {
   readonly host: string
   readonly favicon: string
   readonly assets: readonly PagePaymentAsset[]
-  // What the page asks for, or null when it is not clear. Only its amount
-  // and asset may be left for the user to fill in.
+  // Null when it is not clear. The amount and asset may be left for the user to fill in.
   readonly found: Readonly<{
     recipient: string
     amount: string | null

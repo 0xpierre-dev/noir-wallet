@@ -966,10 +966,7 @@ export class BackgroundEvmDAppHandler {
     return /^0x[0-9a-fA-F]{64}$/.test(balance) && BigInt(balance) < BigInt(input.amountRaw)
   }
 
-  /**
-   * The coins a contract call still needs, delivered to the user's own account. Resolves with null
-   * when the call would fail even with them, so that ZEC never pays for a call that cannot work.
-   */
+  /** The coins a contract call lacks, or null when it would fail even with them. */
   private async contractFunding(
     origin: string,
     active: ActiveEvmDAppAccount,
@@ -1005,7 +1002,6 @@ export class BackgroundEvmDAppHandler {
     }
   }
 
-  /** Tops up the account from ZEC so that the site's contract call can go ahead. */
   private async fundContractCall(
     origin: string,
     tabInfo: EvmDAppTabInfo,

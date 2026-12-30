@@ -402,8 +402,6 @@ export const dappMessages = {
     'NEAR Confidential 잔액에서 결제합니다. Zcash 블록을 기다리지 않습니다.',
     '使用你的 NEAR Confidential 餘額，無需等待 Zcash 區塊。'
   ],
-  shieldedZec: ['Shielded', '차폐', '隱蔽'],
-  transparentZec: ['Transparent', '투명', '透明'],
   siteReceives: ['Site receives', '사이트가 받는 금액', '網站收到'],
   accountReceives: ['Your account receives', '내 계정이 받는 금액', '你的帳戶收到'],
   youPayAtMost: ['You pay at most', '최대 결제 금액', '你最多支付'],

@@ -15,7 +15,7 @@ const NETWORKS: readonly (readonly [string, RegExp])[] = [
 const OTHER_NETWORKS =
   /\b(?:Avalanche|Gnosis|Linea|Scroll|zkSync|Mantle|Celo|Fantom|Sonic|Monad|Berachain|Plasma|HyperEVM|X Layer|opBNB|Tron|TRC-?20|Solana)\b/i
 
-export interface PagePaymentCandidate {
+interface PagePaymentCandidate {
   readonly recipient: string
   // Null when the amounts around the address differ.
   readonly amount: string | null

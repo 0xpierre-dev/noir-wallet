@@ -212,7 +212,6 @@ button {
   filter: brightness(0.95);
 }
 
-/* A payment on its way from one asset to another. */
 .payment-route {
   stroke-dasharray: 2 7;
 }
