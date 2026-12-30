@@ -12,11 +12,15 @@ import {
   readPagePayment
 } from '@/popup/services/page-zec-payment'
 import { ChainSelector } from '../../components/common/ChainSelector'
-import { InlineError } from '../../components/common/InlineError'
+import { NetworkSelectorTrigger } from '../../components/common/NetworkSelectorTrigger'
 import { PageHeader } from '../../components/common/PageHeader'
-import { TokenIcon } from '../../components/tokens/TokenIcon'
-import { Button } from '../../components/ui/button'
-import { Input } from '../../components/ui/input'
+import { SiteIcon } from '../../components/dapp/PagePaymentBar'
+import {
+  SendAssetHeader,
+  SendFieldLabel,
+  SendFormActions
+} from '../../components/transaction/SendInputCards'
+import { TransactionNotice } from '../../components/transaction/TransactionNotice'
 import { useNavigate } from '../../provider/Router'
 
 /** Pays the address and amount a page shows. The user checks them here, then picks the ZEC. */
@@ -46,6 +50,7 @@ export function PagePayment() {
 
   const address = recipient.trim()
   const validAddress = /^0x[0-9a-fA-F]{40}$/.test(address)
+  const otherAddress = !!view?.found && address.toLowerCase() !== view.found.recipient.toLowerCase()
   const amountRaw = asset && pagePaymentAmountRaw(amount, asset)
   const pay = async () => {
     if (!view || !asset || !amountRaw) return
@@ -71,7 +76,7 @@ export function PagePayment() {
   }
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="page-container">
       <PageHeader
         title={t('dapp.payPage')}
         showBack
@@ -89,89 +94,95 @@ export function PagePayment() {
           onClick: () => void read()
         }}
       />
-      <form
-        className="flex min-h-0 flex-1 flex-col"
-        onSubmit={event => {
-          event.preventDefault()
-          void pay()
-        }}
-      >
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-3">
-          <p role="status" className="rounded-xl bg-card/70 px-4 py-3 text-sm text-muted">
-            {loading
-              ? t('dapp.payPageReading')
-              : view?.found
-                ? t('dapp.payPageFound', { site: view.host })
-                : t('dapp.payPageNotFound')}
-          </p>
-          <label className="flex flex-col gap-1.5 text-xs text-muted">
-            {t('dapp.payPageAddress')}
-            <textarea
-              rows={2}
-              value={recipient}
-              onChange={event => setRecipient(event.target.value)}
-              placeholder="0x…"
-              spellCheck={false}
-              aria-invalid={address !== '' && !validAddress}
-              className="wallet-interactive w-full resize-none rounded-md border border-input bg-transparent px-3 py-2 font-mono text-sm break-all text-foreground outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive"
-            />
-            {view?.found && address.toLowerCase() !== view.found.recipient.toLowerCase() && (
-              <span role="alert" className="text-warning">
-                {t('dapp.payPageOtherAddress')}
-              </span>
-            )}
-          </label>
-          <div className="flex flex-col gap-1.5 text-xs text-muted">
-            {t('dapp.payPageCurrency')}
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              disabled={!view}
-              onClick={() => setSelecting(true)}
-              className="wallet-interactive flex h-12 items-center gap-3 rounded-md border border-input px-3 text-left text-sm text-foreground hover:border-foreground/25 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
-            >
-              {asset && (
-                <TokenIcon
-                  assetId={asset.assetId}
-                  symbol={asset.symbol}
-                  icon={asset.iconUrl}
-                  blockchain={asset.iconChain}
-                  size={28}
-                />
+      <div className="page-content min-h-0 space-y-5 !px-4 pt-3">
+        <section className="flex items-center gap-3 rounded-2xl bg-card/70 p-3">
+          <SiteIcon src={view?.favicon ?? ''} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-base leading-5 font-medium">{view?.host}</p>
+            <p role="status" className="text-xs leading-4 text-muted">
+              {t(
+                loading
+                  ? 'dapp.payPageReading'
+                  : view?.found
+                    ? 'dapp.payPageFound'
+                    : 'dapp.payPageNotFound'
               )}
-              <span className="min-w-0 flex-1 truncate font-medium">
-                {asset ? `${asset.symbol} · ${asset.chainName}` : t('dapp.payPageChoose')}
-              </span>
-              <Icon icon="lucide:chevron-down" width={16} height={16} className="text-muted" />
-            </button>
-            <span>{t('dapp.payPageNetworkNote')}</span>
+            </p>
           </div>
-          <label className="flex flex-col gap-1.5 text-xs text-muted">
-            {t('dapp.payPageAmount')}
-            <Input
+        </section>
+        <div className="space-y-2">
+          <div className="flex min-w-0 items-center justify-between gap-2 text-xs">
+            <SendFieldLabel>{t('dapp.payPageAddress')}</SendFieldLabel>
+            <NetworkSelectorTrigger
+              name={asset?.chainName ?? t('common.selectNetwork')}
+              icon={asset?.iconChain}
+              disabled={!view}
+              ariaLabel={t('dapp.payPageCurrency')}
+              onSelect={() => setSelecting(true)}
+            />
+          </div>
+          <textarea
+            rows={2}
+            value={recipient}
+            onChange={event => setRecipient(event.target.value)}
+            aria-label={t('dapp.payPageAddress')}
+            aria-invalid={address !== '' && !validAddress}
+            placeholder="0x…"
+            spellCheck={false}
+            className="block w-full resize-none rounded-[10px] border border-white/10 bg-wallet-surface px-4 py-3 font-mono text-sm leading-5 break-all text-foreground outline-none placeholder:text-muted/45 focus:border-white/35 aria-invalid:border-destructive"
+          />
+          {otherAddress && (
+            <TransactionNotice
+              presentation="field"
+              tone="warning"
+              role="alert"
+              message={t('dapp.payPageOtherAddress')}
+            />
+          )}
+        </div>
+        <div className="space-y-2">
+          <SendFieldLabel>{t('dapp.payPageAmount')}</SendFieldLabel>
+          <div className="mt-2 flex min-h-14 items-center gap-2 rounded-[10px] border border-white/10 bg-wallet-surface pr-2 pl-4 focus-within:border-white/35">
+            <input
               value={amount}
               onChange={event => setAmount(event.target.value)}
-              inputMode="decimal"
-              placeholder="0.00"
-              endContent={
-                asset && <span className="text-sm font-medium text-foreground">{asset.symbol}</span>
-              }
+              aria-label={t('dapp.payPageAmount')}
               aria-invalid={asset !== null && amount !== '' && !amountRaw}
-              className="h-12 text-lg font-semibold tabular-nums text-foreground md:text-lg"
+              inputMode="decimal"
+              placeholder="0"
+              className="h-12 min-w-0 flex-1 bg-transparent text-xl font-medium tabular-nums text-foreground outline-none placeholder:text-muted/45 aria-invalid:text-danger"
             />
-          </label>
-          {error && <InlineError message={error} />}
+            {asset ? (
+              <SendAssetHeader
+                assetId={asset.assetId}
+                symbol={asset.symbol}
+                icon={asset.iconUrl}
+                blockchain={asset.iconChain}
+                networkName={asset.chainName}
+                ariaLabel={t('dapp.payPageCurrency')}
+                onSelectAsset={() => setSelecting(true)}
+              />
+            ) : (
+              <NetworkSelectorTrigger
+                name={t('dapp.payPageChoose')}
+                className="pr-2 text-sm font-medium"
+                disabled={!view}
+                ariaLabel={t('dapp.payPageCurrency')}
+                onSelect={() => setSelecting(true)}
+              />
+            )}
+          </div>
+          <p className="px-1 text-xs leading-4 text-muted">{t('dapp.payPageNetworkNote')}</p>
         </div>
-        <div className="shrink-0 px-5 py-4">
-          <Button
-            type="submit"
-            className="w-full"
-            disabled={loading || paying || !validAddress || !amountRaw}
-          >
-            {paying ? t('dapp.payPagePreparing') : t('common.continue')}
-          </Button>
-        </div>
-      </form>
+        {error && <TransactionNotice message={error} />}
+      </div>
+      <div className="page-footer">
+        <SendFormActions
+          onContinue={() => void pay()}
+          disabled={loading || paying || !validAddress || !amountRaw}
+          loading={paying}
+        />
+      </div>
       <ChainSelector
         open={selecting}
         onOpenChange={setSelecting}

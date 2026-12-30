@@ -433,7 +433,6 @@ test.describe('Background EVM dApp handler', () => {
           resume: async () => earlier,
           answered: async input => answered.push(input),
           recover: async () => {},
-          fundingAmountRaw: async (_chainId, usd) => `${usd}000`,
           prepare: async input => {
             quotes.push(input)
             let paid = false
@@ -545,13 +544,6 @@ test.describe('Background EVM dApp handler', () => {
       const stillShort = await run({ code: 'insufficient-funds', transaction: purchase })
       expect(stillShort.error).toMatchObject({ code: -32000 })
       expect(stillShort.sent).toBe(1)
-
-      const { handler, origin, quotes, approvals } = await run({})
-      await handler.addFundsWithZcash(origin, 20)
-      expect(quotes).toMatchObject([
-        { purpose: 'funding', recipient: from, tokenContract: null, amountRaw: '20000' }
-      ])
-      expect(approvals.at(-1).action).toBe('evmZcashPayment')
 
       const doomed = await run({
         code: 'insufficient-funds',

@@ -419,7 +419,6 @@ import {
 } from './task-funding'
 import type { TaskFundingLoopService } from './task-funding-loop'
 import { createEvmDAppZcashPaymentPort, resolveZcashPaymentAsset } from './evm-dapp-zcash-payment'
-import type { SiteZecFundingRequest } from '@/config/site-zec-funding'
 import type { PagePaymentRequest } from '@/config/page-zec-payment'
 import type { PagePaymentRead } from '@/lib/page-payment'
 import { createPageZecPayments } from './page-zec-payment'
@@ -5599,27 +5598,6 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       .then(sent => sendResponse({ success: true, sent }))
       .catch(error =>
         sendResponse({ error: error instanceof Error ? error.message : 'ZEC could not be sent' })
-      )
-    return true
-  }
-
-  if (message.type === 'ADD_SITE_FUNDS_WITH_ZEC') {
-    void multichainRuntimeReady
-      .then(async () => {
-        const { origin, chainId, usd } = message as unknown as SiteZecFundingRequest
-        const site = await currentDAppEvmNetworks.get()
-        if (site?.origin !== origin || site.activeChainId !== chainId) {
-          throw new Error('The site or its network changed. Try again.')
-        }
-        await (await evmDAppOrigins.get(origin)).addFundsWithZcash(origin, usd)
-      })
-      .then(() => sendResponse({ success: true }))
-      .catch(error =>
-        sendResponse(
-          error instanceof Eip1193ProviderError && error.code === 4001
-            ? { success: true }
-            : { error: error instanceof Error ? error.message : 'ZEC could not be added' }
-        )
       )
     return true
   }

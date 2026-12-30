@@ -122,7 +122,13 @@ export function createPageZecPayments(deps: PageZecPaymentDeps) {
       if (!tab || !account) return null
       const found = await readFound(tab, account.addresses)
       shown = { tabId: tab.id, payment: describe(found) }
-      return { origin: tab.origin, host: new URL(tab.origin).host, assets: listAssets(), found }
+      return {
+        origin: tab.origin,
+        host: new URL(tab.origin).host,
+        favicon: tab.favIconUrl ?? '',
+        assets: listAssets(),
+        found
+      }
     },
 
     /** Resolves with whether ZEC was sent. */

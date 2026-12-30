@@ -5,6 +5,7 @@ import { Tabs, TabsContent } from '../components/ui/tabs'
 import { PageTabsList, PageTabsTrigger } from '../components/common/PageTabs'
 import { DAppConnectPrompt } from '../components/dapp/DAppConnectPrompt'
 import { ConnectedDAppBar } from '../components/dapp/ConnectedDAppBar'
+import { PagePaymentBar } from '../components/dapp/PagePaymentBar'
 import { HomeDAppList } from '../components/dapp/HomeDAppList'
 import type { useAccountSwitch } from '../hooks/useAccountSwitch'
 import { useActiveWebPage } from '@/popup/hooks/useActiveWebPage'
@@ -81,7 +82,6 @@ import {
   resolveHomePortfolioTotalStatus
 } from '../services/home-asset-breakdown'
 import { buildShieldActionPath, selectShieldActions } from '../services/shield-action-selection'
-import { needsSiteFunds } from '../services/site-zec-funding'
 import { canSwapNativeShieldZec } from '../services/shield-swap-zec-sources'
 import { getPrivateTransferChainIds } from '../services/private-balance-transfer'
 import { prewarmInitialSwapCatalog } from '../services/swap-catalog-loading'
@@ -517,13 +517,9 @@ export function Home({
     query.set('balanceDomain', assetDomain)
     navigate.navigate(`/swap?${query.toString()}`)
   }
-  const canPayPage = useActiveWebPage() && canSwapNativeZec && !hardwareWallet
-  const canAddSiteFunds = (chainId: string) =>
-    canSwapNativeZec &&
-    !hardwareWallet &&
-    dappExecutionMode.state?.mode !== 'private' &&
-    Number(getFundingBalance(currentZcashBalance, 'shielded').available) > 0 &&
-    needsSiteFunds(multichainPortfolio, currentNetwork, chainId)
+  const activeWebPage = useActiveWebPage()
+  const payablePage = canSwapNativeZec && !hardwareWallet ? activeWebPage : null
+  const openPagePayment = () => navigate.navigate('/pay-page')
   const activityFilterAssetId = new URLSearchParams(location.search).get('assetId') || null
   const activityFilterAsset = activityFilterAssetId
     ? multichainPortfolio?.assets.find(asset => asset.asset.id === activityFilterAssetId)
@@ -1195,16 +1191,8 @@ export function Home({
         </div>
       </div>
 
-      {!switchingTo && canPayPage && (
-        <button
-          type="button"
-          onClick={() => navigate.navigate('/pay-page')}
-          className="wallet-interactive relative z-10 flex h-11 shrink-0 items-center gap-2 border-t border-border bg-background px-4 text-left text-sm font-medium hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
-        >
-          <Icon icon="lucide:scan-line" width={16} height={16} className="text-primary" />
-          <span className="min-w-0 flex-1 truncate">{t('dapp.payPage')}</span>
-          <Icon icon="lucide:chevron-right" width={16} height={16} className="text-muted" />
-        </button>
+      {!switchingTo && !connectedDApp && payablePage && (
+        <PagePaymentBar page={payablePage} darkPalette={darkDAppBar} onPay={openPagePayment} />
       )}
       {!switchingTo && connectedDApp && currentAccountAuthorized && (
         <ConnectedDAppBar
@@ -1213,7 +1201,7 @@ export function Home({
           executionMode={hardwareWallet ? 'main' : (dappExecutionMode.state?.mode ?? null)}
           darkPalette={darkDAppBar}
           modeControl={dappModeControl}
-          canAddFunds={canAddSiteFunds}
+          onPayPage={payablePage ? openPagePayment : undefined}
           onManage={handleDAppClick}
           onDisconnect={disconnectDApp}
         />

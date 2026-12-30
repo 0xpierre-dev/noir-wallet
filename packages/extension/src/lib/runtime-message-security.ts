@@ -1,4 +1,3 @@
-import { SITE_ZEC_FUNDING_USD } from '@/config/site-zec-funding'
 import { EVM_DAPP_RUNTIME_METHODS } from '@/core/dapp/eip1193'
 import { parseDAppExecutionModeScope } from '@/core/dapp/dapp-execution-mode'
 import { isDappPageUrl } from '@/core/dapp/site-scope'
@@ -549,13 +548,6 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
         value === null || (typeof value === 'string' && /^0x[0-9a-f]{40}$/.test(value)),
       recipient: value => typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/.test(value),
       amountRaw: value => typeof value === 'string' && /^[1-9][0-9]{0,77}$/.test(value)
-    }
-  },
-  ADD_SITE_FUNDS_WITH_ZEC: {
-    required: {
-      origin: isShortString,
-      chainId: value => typeof value === 'string' && /^eip155:[1-9][0-9]*$/.test(value),
-      usd: value => typeof value === 'number' && SITE_ZEC_FUNDING_USD.some(usd => usd === value)
     }
   },
   SET_CURRENT_DAPP_EVM_NETWORK: {
@@ -1261,7 +1253,6 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     GET_CURRENT_DAPP_EVM_NETWORKS: ['extension-page'],
     READ_PAGE_PAYMENT: ['extension-page'],
     PAY_PAGE_WITH_ZEC: ['extension-page'],
-    ADD_SITE_FUNDS_WITH_ZEC: ['extension-page'],
     SET_CURRENT_DAPP_EVM_NETWORK: ['extension-page'],
     CONNECT_CURRENT_ACCOUNT_TO_DAPP: ['extension-page'],
     DISCONNECT_DAPP: ['extension-page'],

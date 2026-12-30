@@ -79,8 +79,6 @@ export interface EvmDAppZcashPaymentPort {
   readonly prepare: (input: EvmDAppZcashPaymentInput) => Promise<EvmDAppZcashPayment | null>
   /** The site has its answer: the same request is a new payment from now on. */
   readonly answered: (input: EvmDAppZcashPaymentInput) => Promise<void>
-  /** What a dollar amount buys of a chain's native coin, or null when ZEC cannot reach it. */
-  readonly fundingAmountRaw: (chainId: string, usd: number) => Promise<string | null>
   /** Follows payments that were on their way when the browser closed. */
   readonly recover: () => Promise<void>
 }
@@ -529,11 +527,6 @@ export function createEvmDAppZcashPaymentPort(
           return sent !== null
         }
       }
-    },
-
-    async fundingAmountRaw(chainId, usd) {
-      const asset = deps.resolveAsset(chainId, null)
-      return asset && rawForUsd(asset, await deps.readPrice(asset.protocolAssetId), usd)
     },
 
     async answered(input) {

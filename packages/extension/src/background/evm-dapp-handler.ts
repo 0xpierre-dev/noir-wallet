@@ -1028,28 +1028,6 @@ export class BackgroundEvmDAppHandler {
     return true
   }
 
-  /** Adds coins bought with ZEC to the account a site uses, when the user asks for it. */
-  async addFundsWithZcash(origin: string, usd: number): Promise<void> {
-    const port = this.options.zcashPayment
-    const active = await this.requireAuthorizedAccount(origin)
-    const amountRaw = await port?.fundingAmountRaw(this.chainId, usd)
-    if (
-      !port ||
-      !amountRaw ||
-      this.options.network.networkMode !== 'mainnet' ||
-      active.context.keyDomainSource.kind !== 'software'
-    ) {
-      throw new Error('ZEC cannot be added on this network.')
-    }
-    const input = this.zcashFundingInput(origin, active, amountRaw)
-    if ((await port.resume(input))?.state === 'pending') {
-      throw new Error('ZEC is already on its way to this account.')
-    }
-    const payment = await port.prepare(input)
-    if (!payment) throw new Error('There is no ZEC to add.')
-    await this.payWithZcash(origin, {}, active, input, payment)
-  }
-
   private zcashFundingInput(
     origin: string,
     active: ActiveEvmDAppAccount,

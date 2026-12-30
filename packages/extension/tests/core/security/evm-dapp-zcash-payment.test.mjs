@@ -310,8 +310,6 @@ test.describe('Site payments from ZEC', () => {
 
   test('tops up an account with an amount worth sending, once however gas moves', async () => {
     const { port, quotes } = harness([{ state: 'pending' }])
-    expect(await port.fundingAmountRaw('eip155:56', 20)).toBe('25000000000000000')
-    expect(await port.fundingAmountRaw('eip155:1', 20)).toBeNull()
     const funding = { ...input, purpose: 'funding', tokenContract: null, amountRaw: '1000' }
     const payment = await port.prepare(funding)
     expect(quotes[0].exactOutputRaw).toBe('2500000000000000')
