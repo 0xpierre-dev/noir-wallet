@@ -21,7 +21,7 @@ const input = {
   }
 }
 
-function harness({ review = {}, plan = {}, balances, prepareError } = {}) {
+function harness({ review = {}, plan = {}, balances, lastBalances = [], prepareError } = {}) {
   const calls = []
   let current = {
     ...scope,
@@ -53,8 +53,8 @@ function harness({ review = {}, plan = {}, balances, prepareError } = {}) {
       return current
     },
     continuePlan: async () => current,
-    refreshBalances: async (_scope, authorize) => {
-      calls.push(['balances', authorize])
+    refreshBalances: async (_scope, authorize, _notify, allowHardware) => {
+      calls.push(['balances', authorize, allowHardware])
       if (!balances) throw new Error('Confidential authorization session is unavailable')
       return balances
     }
@@ -67,6 +67,7 @@ function harness({ review = {}, plan = {}, balances, prepareError } = {}) {
   }
   const port = createZecPaymentPort(zcash, {
     coordinator: () => coordinator,
+    lastBalances: async () => lastBalances,
     zec: { chainId: 'zcash', chainName: 'zec', assetId: 'zcash/slip44:133', protocolAssetId: ZEC }
   })
   return { port, calls, setPlan: value => (current = value) }
@@ -106,17 +107,24 @@ test('instant ZEC refuses a quote that pays someone else or another amount', asy
   await expect(short.port.quote(input)).rejects.toBeInstanceOf(InsufficientZecError)
 })
 
-test('instant ZEC never signs in by itself and never pays from another account', async () => {
+test('instant ZEC signs in only where it is known to be held, and never pays from another account', async () => {
   const closed = harness()
   expect(await closed.port.balances(scope)).toEqual({ shielded: '1', transparent: '2' })
-  expect(closed.calls).toEqual([['balances', false]])
-  const open = harness({
-    balances: [
-      { tokenId: confidentialPrivateTokenId(ZEC), available: '70' },
-      { tokenId: 'nep141:other', available: '900' }
-    ]
-  })
+  expect(closed.calls).toEqual([['balances', false, false]])
+  const balances = [
+    { tokenId: confidentialPrivateTokenId(ZEC), available: '70' },
+    { tokenId: 'nep141:other', available: '900' }
+  ]
+  const open = harness({ balances })
   expect(await open.port.balances(scope)).toMatchObject({ instant: '70' })
+
+  // After a restart the session is gone, but the last balance read is still known.
+  const restarted = harness({ balances, lastBalances: balances })
+  expect(await restarted.port.balances(scope)).toMatchObject({ instant: '70' })
+  expect(restarted.calls).toEqual([['balances', true, false]])
+  const otherAsset = harness({ lastBalances: [balances[1]] })
+  await otherAsset.port.balances(scope)
+  expect(otherAsset.calls).toEqual([['balances', false, false]])
 
   const other = harness({ plan: { accountId: 'account-2' } })
   const { quoteId } = await other.port.quote(input)

@@ -1,4 +1,5 @@
 import { getConfidentialAvailableForAsset } from '@/core/services/confidential-funding'
+import type { ConfidentialBalance } from '@/services/confidential/confidential-funding-api'
 import type { ConfidentialFundingCoordinator } from './confidential-funding-coordinator'
 import type { TaskFundingZcashQuote, ZcashFundingScope } from './task-funding-loop'
 import {
@@ -10,6 +11,7 @@ import {
 
 const INSTANT_PREFIX = 'instant:'
 const BALANCE_TIMEOUT_MS = 2_000
+const SIGN_IN_TIMEOUT_MS = 6_000
 
 /** `instant` is ZEC already held in NEAR Confidential, which waits for no Zcash block. */
 export type ZecPaymentSource = ZcashPaymentSource | 'instant'
@@ -18,7 +20,7 @@ export function isZecPaymentSource(value: unknown): value is ZecPaymentSource {
   return value === 'instant' || value === 'shielded' || value === 'transparent'
 }
 
-// `instant` is missing when the account has no open NEAR Confidential session.
+// `instant` is missing when the NEAR Confidential balance cannot be read.
 export type ZecPaymentBalances = ZcashBalances & Readonly<{ instant?: string }>
 
 type ZcashQuoteInput = Extract<
@@ -43,6 +45,8 @@ export interface InstantZecDeps {
     ConfidentialFundingCoordinator,
     'prepare' | 'confirm' | 'cancel' | 'getPlan' | 'continuePlan' | 'refreshBalances'
   > | null
+  /** The balances last read for this account, however old. */
+  readonly lastBalances: (scope: ZcashFundingScope) => Promise<readonly ConfidentialBalance[]>
   // ZEC as NEAR Confidential holds it.
   readonly zec: Readonly<{
     chainId: string
@@ -83,14 +87,18 @@ export function createZecPaymentPort(
   const instantBalance = async (scope: ZcashFundingScope): Promise<string | undefined> => {
     const coordinator = deps.coordinator()
     if (!coordinator) return undefined
+    const zecIn = (balances: readonly ConfidentialBalance[]) =>
+      getConfidentialAvailableForAsset(balances, deps.zec.protocolAssetId) ?? '0'
+    // The session ends when the browser closes. It is reopened only for an account that is known
+    // to hold ZEC there, never for one that has not used NEAR Confidential, nor on a hardware wallet.
+    const signIn = zecIn(await deps.lastBalances(scope).catch(() => [])) !== '0'
     const balances = await Promise.race([
-      // Never signs in by itself: without a session, this source is not offered.
-      coordinator.refreshBalances(scope, false).catch(() => null),
-      new Promise<null>(resolve => setTimeout(() => resolve(null), BALANCE_TIMEOUT_MS))
+      coordinator.refreshBalances(scope, signIn, false, false).catch(() => null),
+      new Promise<null>(resolve =>
+        setTimeout(() => resolve(null), signIn ? SIGN_IN_TIMEOUT_MS : BALANCE_TIMEOUT_MS)
+      )
     ])
-    return balances
-      ? (getConfidentialAvailableForAsset(balances, deps.zec.protocolAssetId) ?? '0')
-      : undefined
+    return balances ? zecIn(balances) : undefined
   }
 
   const quoteInstant = async (

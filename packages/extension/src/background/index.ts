@@ -8667,6 +8667,8 @@ const taskZcashFundingPort = createTaskZcashFundingPort({
 const zcashPaymentPort = createEvmDAppZcashPaymentPort({
   zcash: createZecPaymentPort(taskZcashFundingPort, {
     coordinator: () => confidentialFundingCoordinator,
+    lastBalances: async ({ network, keyDomainId, accountId }) =>
+      (await confidentialFundingStore.getBalanceSnapshot(network, keyDomainId, accountId)).balances,
     zec: {
       chainId: getZcashChainId(DEFAULT_NETWORK),
       chainName: 'zec',
