@@ -1,6 +1,6 @@
 const ADDRESS = /(?<![0-9a-zA-Z])0x[0-9a-fA-F]{40}(?![0-9a-zA-Z])/g
 const AMOUNT =
-  /(?<![\w.,])(\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?|\d[\d.,]*)\s*(USDT|USDC|BNB|ETH)\b(?!\s*[=≈])/gi
+  /(?<![\w.,])(\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?|\d[\d.,]*)\s*(USDT|USDC|BNB|ETH)\b(?!\.e\b|\s*[=≈])/gi
 const MAX_AMOUNT_DISTANCE = 600
 
 const NETWORKS: readonly (readonly [string, RegExp])[] = [

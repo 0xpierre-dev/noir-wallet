@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
+import { isRequestingPageOpen } from '../../../src/background/dapp-document.ts'
 import { BackgroundEvmDAppHandler } from '../../../src/background/evm-dapp-handler.ts'
 import { DAppManager } from '../../../src/core/dapp/dapp-manager.ts'
 import { dappSiteKey } from '../../../src/core/dapp/site-scope.ts'
@@ -2265,4 +2266,29 @@ test.describe('Background EVM dApp handler', () => {
       }
     ])
   })
+})
+
+test('a page that stopped waiting has not heard the answer to its payment', async () => {
+  const messages = []
+  const previous = globalThis.chrome
+  globalThis.chrome = {
+    tabs: {
+      sendMessage: async (...args) => {
+        messages.push(args)
+        return true
+      }
+    }
+  }
+  const sender = { tab: { id: 7 }, frameId: 0, documentId: 'page' }
+  const askedAgo = (method, minutes) =>
+    isRequestingPageOpen(sender, method, Date.now() - minutes * 60_000)
+  try {
+    expect(await askedAgo('eth_sendTransaction', 40)).toBe(true)
+    expect(messages[0][1]).toMatchObject({ type: 'NOIR_PAGE_CHECK', since: expect.any(Number) })
+    expect(await askedAgo('eth_sendTransaction', 45)).toBe(false)
+    expect(await askedAgo('wallet_invokeMethod', 4)).toBe(true)
+    expect(await askedAgo('wallet_invokeMethod', 5)).toBe(false)
+  } finally {
+    globalThis.chrome = previous
+  }
 })

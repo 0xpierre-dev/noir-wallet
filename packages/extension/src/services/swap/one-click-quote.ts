@@ -33,9 +33,7 @@ export function createOneClickQuoteRequest(
   return {
     ...input,
     deadline: new Date(Date.now() + 60 * 60_000).toISOString(),
-    // A payment is on screen while this waits, and more time hardly improves its price.
-    quoteWaitingTimeMs:
-      input.confidentiality === 'basic' || input.swapType === 'EXACT_OUTPUT' ? 0 : 3_000
+    quoteWaitingTimeMs: input.confidentiality === 'basic' ? 0 : 3_000
   }
 }
 

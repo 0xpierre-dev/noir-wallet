@@ -33,6 +33,8 @@ test('a rate, a transaction hash or a distant amount is not a payment', () => {
   expect(readPagePayments(`0x${'ab'.repeat(32)}`).candidates).toEqual([])
   expect(readPagePayments(`ref${SHOP} 5 USDT`).candidates).toEqual([])
   expect(readPagePayments(`${SHOP} 1 USDT = 0.94 EUR`).candidates[0].amount).toBeNull()
+  // Bridged USDC is another token.
+  expect(readPagePayments(`${SHOP} 25 USDC.e on Polygon`).candidates[0].amount).toBeNull()
   expect(readPagePayments(`${SHOP}${' '.repeat(700)}5 USDT`).candidates[0].amount).toBeNull()
 })
 

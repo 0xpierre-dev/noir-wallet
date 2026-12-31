@@ -70,12 +70,14 @@ function consumeToken(chainId: string, method: string): boolean {
 
 const ALLOWED_METHODS = new Set<string>(DAPP_RUNTIME_METHODS)
 let pageGeneration = 0
+let lastHiddenAt = 0
 let active = true
 const documentPorts = new Set<chrome.runtime.Port>()
 const pendingEventIds = new Set<string>()
 window.addEventListener('pagehide', () => {
   active = false
   pageGeneration++
+  lastHiddenAt = Date.now()
   for (const port of documentPorts) port.disconnect()
   documentPorts.clear()
   pendingEventIds.clear()
@@ -405,7 +407,8 @@ function installBridge() {
       return
     }
     if (message?.type === 'NOIR_PAGE_CHECK') {
-      respond(true)
+      // A page that was left and restored since then dropped its requests.
+      respond(typeof message.since === 'number' && message.since > lastHiddenAt)
       return
     }
     if (message?.type === 'NOIR_DOCUMENT_CHECK' && embedded) {

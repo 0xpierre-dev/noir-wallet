@@ -3291,6 +3291,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
 
     let approvalSource: { signal: AbortSignal; dispose: () => void } | undefined
     const { method, params } = parsedMessage.request
+    const receivedAt = Date.now()
     const invokedRequest =
       method === 'wallet_invokeMethod' && isRuntimeRecord(params)
         ? Reflect.get(params, 'request')
@@ -3441,7 +3442,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         sourceDocument?.signal.throwIfAborted()
         const tabInfo: DAppTabInfo = {
           access,
-          isPageOpen: () => isRequestingPageOpen(sender),
+          isPageOpen: () => isRequestingPageOpen(sender, method, receivedAt),
           ...(approvalSource && { signal: approvalSource.signal }),
           windowId: sender.tab?.windowId,
           ...(sourceDocument

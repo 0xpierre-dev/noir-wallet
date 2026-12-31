@@ -38,6 +38,9 @@ interface EvmZcashPaymentApprovalProps {
   readonly onDecision: (approved: boolean) => void
 }
 
+// Long enough to send. After that, a send that never reports back must not hold the window.
+const SENDING_LOCK_MS = 2 * 60_000
+
 type RouteState = 'review' | 'moving' | 'delivered' | 'stopped'
 
 // How far along the route the payment is at the end of each phase.
@@ -381,7 +384,7 @@ function PaymentProgress({
           className="w-full"
           size="lg"
           variant={delivered ? 'default' : 'outline'}
-          disabled={phase === 'sending'}
+          disabled={phase === 'sending' && now - startedAt < SENDING_LOCK_MS}
           onClick={finishExtensionPrompt}
         >
           {t(delivered ? 'common.done' : 'common.close')}
