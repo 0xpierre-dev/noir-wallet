@@ -1,7 +1,11 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { parsePageAmount, readPagePayments } from '../../../src/lib/page-payment.ts'
+import {
+  completeAddresses,
+  parsePageAmount,
+  readPagePayments
+} from '../../../src/lib/page-payment.ts'
 import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
 import { pagePaymentAmountRaw } from '../../../src/popup/services/page-zec-payment.ts'
 
@@ -36,6 +40,21 @@ test('a rate, a transaction hash or a distant amount is not a payment', () => {
   // Bridged USDC is another token.
   expect(readPagePayments(`${SHOP} 25 USDC.e on Polygon`).candidates[0].amount).toBeNull()
   expect(readPagePayments(`${SHOP}${' '.repeat(700)}5 USDT`).candidates[0].amount).toBeNull()
+})
+
+test('a currency may come first, but not with a rate or a number of minutes', () => {
+  const read = text => readPagePayments(`${text}\n${SHOP}`).candidates[0]
+  expect(read('Amount: USDC 22.32')).toMatchObject({ amount: '22.32', symbol: 'USDC' })
+  expect(read('Pay in USDT 20 minutes left').symbol).toBeNull()
+  expect(read('USDC 0.94 EUR').symbol).toBeNull()
+})
+
+test('completes a shortened address only when a single one fits', () => {
+  const short = '22.32 USDT to 0x2222...2222'
+  expect(completeAddresses(short, () => `<i data-copy="${SHOP}"></i>`)).toContain(SHOP)
+  expect(completeAddresses(short, () => `<i data-copy="${OTHER}"></i>`)).toBe(short)
+  const lookalike = `0x2222${'3'.repeat(32)}2222`
+  expect(completeAddresses(short, () => `${SHOP} ${lookalike}`)).toBe(short)
 })
 
 test('each address keeps the amount written near it, once', () => {
