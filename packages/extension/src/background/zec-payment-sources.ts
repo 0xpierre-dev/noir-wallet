@@ -35,7 +35,6 @@ export interface ZecPaymentPort {
   readonly send: ZcashFundingPort['send']
   readonly status: ZcashFundingPort['status']
   readonly wasSent: ZcashFundingPort['wasSent']
-  /** Frees the ZEC held for a quote that will not be used. */
   readonly discard: (quoteId: string) => Promise<void>
 }
 

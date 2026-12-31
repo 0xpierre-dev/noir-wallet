@@ -43,7 +43,6 @@ const SENDING_LOCK_MS = 2 * 60_000
 
 type RouteState = 'review' | 'moving' | 'delivered' | 'stopped'
 
-// How far along the route the payment is at the end of each phase.
 const ROUTE_PROGRESS: Readonly<Record<ZcashPaymentProgress, number>> = {
   sending: 15,
   confirming: 65,
@@ -434,7 +433,6 @@ function PaymentProgress({
   )
 }
 
-/** A site's payment that the EVM account cannot cover, paid from the user's ZEC instead. */
 export function EvmZcashPaymentApproval(props: EvmZcashPaymentApprovalProps) {
   const { t } = useTranslation()
   const payment = parseEvmZcashPayment(props.data)

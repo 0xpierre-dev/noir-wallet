@@ -145,7 +145,6 @@ function parseZcashPaymentStatus(value: unknown): ZcashPaymentStatus | null {
     : null
 }
 
-/** Quotes the payment again from another source; resolves with the updated review. */
 export async function changeZcashPaymentSource(
   requestId: string,
   source: ZcashPaymentSource

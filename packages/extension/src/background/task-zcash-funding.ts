@@ -40,9 +40,7 @@ export interface TaskZcashFundingDeps {
     input: Parameters<TaskZcashFundingCoordinator['prepare']>[0]
   ) => Promise<NativeZecIntentsSwapReview>
   readonly getSwap: (quoteId: string) => Promise<NativeZecIntentsSwapReview>
-  // Whether a transaction already took this quote.
   readonly wasClaimed: (quoteId: string) => Promise<boolean>
-  // Forgets a quote that no transaction took.
   readonly cancelSwap?: (quoteId: string) => Promise<unknown>
   // 1Click publishes the refund address of a payment, so a payment gets one of its own.
   readonly createRefundAddress?: (account: TaskZcashAccount) => Promise<string>
@@ -115,7 +113,6 @@ export interface ZcashFundingPort extends TaskFundingZcashPort {
     input: Parameters<TaskFundingZcashPort['quote']>[0] & Readonly<{ source?: ZcashPaymentSource }>
   ): Promise<TaskFundingZcashQuote>
   balances(scope: ZcashFundingScope): Promise<ZcashBalances>
-  // Whether the quoted ZEC was handed over for broadcast.
   wasSent(scope: ZcashFundingScope, quoteId: string): Promise<boolean>
   discard(quoteId: string): Promise<void>
 }

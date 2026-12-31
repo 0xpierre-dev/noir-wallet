@@ -23,9 +23,10 @@ function readPageText(): string {
     if (element.childElementCount === 0 || element.childElementCount > 6) continue
     // Only a small element can hold nothing but an address.
     if (element.getElementsByTagName('*').length > 12) continue
-    const shown = element.innerText
     const whole = element.textContent?.replace(/\s/g, '') ?? ''
-    if (shown && /^0x[0-9a-fA-F]{40}$/.test(whole)) text = text.replace(shown, whole)
+    if (!/^0x[0-9a-fA-F]{40}$/.test(whole)) continue
+    const shown = element.innerText
+    if (shown) text = text.replace(shown, whole)
   }
   const fields = [...document.querySelectorAll<HTMLInputElement>('input[readonly]')]
   const visible = fields.filter(field =>

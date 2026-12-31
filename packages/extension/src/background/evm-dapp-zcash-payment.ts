@@ -77,7 +77,6 @@ export interface EvmDAppZcashPaymentPort {
   readonly prepare: (input: EvmDAppZcashPaymentInput) => Promise<EvmDAppZcashPayment | null>
   /** The site has its answer: the same request is a new payment from now on. */
   readonly answered: (input: EvmDAppZcashPaymentInput) => Promise<void>
-  /** Follows payments that were on their way when the browser closed. */
   readonly recover: () => Promise<void>
 }
 

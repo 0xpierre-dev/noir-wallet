@@ -16,7 +16,6 @@ export function SiteIcon({ src }: { readonly src: string }) {
   )
 }
 
-/** Offers to pay the page in the tab, when no other bar shows that site. */
 export function PagePaymentBar({
   page,
   darkPalette,

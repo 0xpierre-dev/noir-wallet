@@ -11,7 +11,6 @@ function readWebPage(tab: chrome.tabs.Tab | undefined): ActiveWebPage | null {
     : null
 }
 
-/** The web page in the tab beside the wallet, if there is one. */
 export function useActiveWebPage(): ActiveWebPage | null {
   const [page, setPage] = useState<ActiveWebPage | null>(null)
   useEffect(() => {
