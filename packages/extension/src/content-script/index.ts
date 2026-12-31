@@ -4,7 +4,7 @@
  */
 
 import { canInjectDappProvider } from '@/core/dapp/access-policy'
-import { readPagePayments } from '@/lib/page-payment'
+import { completeAddresses, readPagePayments } from '@/lib/page-payment'
 import {
   DAPP_RUNTIME_METHODS,
   getOwnExtensionSenderContext,
@@ -15,24 +15,43 @@ import {
 } from '@/lib/runtime-message-security'
 
 const MAX_PAGE_TEXT = 200_000
+const WHOLE_OR_SHORT_ADDRESS =
+  /^0x(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{2,12}(?:\.{2,}|…)[0-9a-fA-F]{3,12})$/
 
-/** The page's visible text, with addresses back in one piece when their parts are styled apart. */
+/** An address or amount shown in a field, with the currency written beside it. */
+function readPageField(field: HTMLInputElement | HTMLTextAreaElement): string {
+  const value = field.value.trim()
+  if (!field.readOnly && !/^(?:0x[0-9a-fA-F]{40}|\d[\d\s.,]*)$/.test(value)) return ''
+  if (!field.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return ''
+  let beside = ''
+  let around = field.parentElement
+  for (let level = 0; around && !beside && level < 3; level += 1) {
+    const after = document.createRange()
+    after.setStartAfter(field)
+    after.setEndAfter(around)
+    beside = after.toString().trim().slice(0, 20)
+    around = around.parentElement
+  }
+  return `${value} ${beside}`
+}
+
+/** The page's visible text, with each address in one piece and apart from its copy button. */
 function readPageText(): string {
   let text = document.body.innerText.slice(0, MAX_PAGE_TEXT)
   for (const element of document.body.querySelectorAll<HTMLElement>('*')) {
-    if (element.childElementCount === 0 || element.childElementCount > 6) continue
+    if (element.childElementCount > 6) continue
     // Only a small element can hold nothing but an address.
     if (element.getElementsByTagName('*').length > 12) continue
     const whole = element.textContent?.replace(/\s/g, '') ?? ''
-    if (!/^0x[0-9a-fA-F]{40}$/.test(whole)) continue
+    if (!WHOLE_OR_SHORT_ADDRESS.test(whole)) continue
     const shown = element.innerText
-    if (shown) text = text.replace(shown, whole)
+    if (shown) text = text.replace(shown, ` ${whole} `)
   }
-  const fields = [...document.querySelectorAll<HTMLInputElement>('input[readonly]')]
-  const visible = fields.filter(field =>
-    field.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+  const fields = document.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+    'input:not([type="password"]), textarea'
   )
-  return [text, ...visible.map(field => field.value)].join('\n')
+  text = [text, ...[...fields].map(readPageField)].join('\n')
+  return completeAddresses(text, () => document.body.innerHTML)
 }
 
 const RATE_LIMIT = { maxPerSecond: 10, burstCapacity: 20 }

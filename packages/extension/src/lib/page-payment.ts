@@ -1,6 +1,11 @@
 const ADDRESS = /(?<![0-9a-zA-Z])0x[0-9a-fA-F]{40}(?![0-9a-zA-Z])/g
 const AMOUNT =
-  /(?<![\w.,])(\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?|\d[\d.,]*)\s*(USDT|USDC|BNB|ETH)\b(?!\.e\b|\s*[=≈])/gi
+  /(?<![\w.,])(\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?|\d[\d.,]*)\s*(USDT|USDC|BNB|ETH|POL)\b(?!\.e\b|\s*[=≈])/gi
+// "USDC 22.32". Without decimals the number may be anything, such as minutes left.
+const AMOUNT_AFTER =
+  /\b(?<symbol>USDT|USDC|BNB|ETH|POL)\b:?\s*(?<amount>\d[\d.,]*[.,]\d+)(?![\w.,]|\s*(?:[=≈€$%]|EUR|USD\b))/gi
+const SHORT_ADDRESS =
+  /(?<![0-9a-zA-Z])(0x[0-9a-fA-F]{2,12})(?:\.{2,}|…)([0-9a-fA-F]{3,12})(?![0-9a-zA-Z])/g
 const MAX_AMOUNT_DISTANCE = 600
 
 const NETWORKS: readonly (readonly [string, RegExp])[] = [
@@ -49,13 +54,29 @@ export function parsePageAmount(value: string, symbol = ''): string | null {
   return /^\d+(?:\.\d+)?$/.test(decimal) && Number(decimal) > 0 ? decimal : null
 }
 
+/** Completes shortened addresses from the page's source, where the copy button keeps the whole one. */
+export function completeAddresses(text: string, readSource: () => string): string {
+  let known: string[] | null = null
+  return text.replace(SHORT_ADDRESS, (shown, start: string, end: string) => {
+    known ??= [...new Set([...readSource().matchAll(ADDRESS)].map(match => match[0]))]
+    const whole = known.filter(address => address.startsWith(start) && address.endsWith(end))
+    return whole.length === 1 ? whole[0] : shown
+  })
+}
+
 /** The payments a page shows as text: an address, and the amount written near it. */
 export function readPagePayments(text: string): PagePaymentRead {
-  const amounts = [...text.matchAll(AMOUNT)].map(match => ({
-    amount: parsePageAmount(match[1], match[2]),
-    symbol: match[2].toUpperCase(),
-    index: match.index
-  }))
+  const readAmount = (index: number, amount: string, symbol: string) => ({
+    amount: parsePageAmount(amount, symbol),
+    symbol: symbol.toUpperCase(),
+    index
+  })
+  let amounts = [...text.matchAll(AMOUNT)].map(match => readAmount(match.index, match[1], match[2]))
+  if (amounts.length === 0) {
+    amounts = [...text.matchAll(AMOUNT_AFTER)].map(match =>
+      readAmount(match.index, match.groups!.amount, match.groups!.symbol)
+    )
+  }
   const candidates = new Map<string, PagePaymentCandidate>()
   for (const match of text.matchAll(ADDRESS)) {
     const key = match[0].toLowerCase()
