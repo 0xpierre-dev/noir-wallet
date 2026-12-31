@@ -151,7 +151,14 @@ function PaymentRoute({
             {t(payment.purpose === 'funding' ? 'dapp.accountReceives' : 'dapp.siteReceives')}
           </p>
           <p className="mt-0.5 text-lg font-semibold leading-6">
-            <AmountDisplay value={payment.amount} symbol={payment.asset.symbol} />
+            {payment.purpose === 'funding' ? (
+              <AmountDisplay value={payment.amount} symbol={payment.asset.symbol} />
+            ) : (
+              // Never rounded: sites check the exact amount.
+              <span className="break-all tabular-nums">
+                {payment.amount} {payment.asset.symbol}
+              </span>
+            )}
           </p>
         </div>
       </div>
