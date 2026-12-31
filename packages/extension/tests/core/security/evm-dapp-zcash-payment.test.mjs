@@ -274,7 +274,11 @@ test.describe('Site payments from ZEC', () => {
     await unpayable.close()
 
     const empty = harness([paid], { balances: { shielded: '0', transparent: '0' } })
-    expect(await empty.port.prepare(input)).toBeNull()
+    const unfunded = await empty.port.prepare(input)
+    expect(unfunded.approvalData()).toMatchObject({ source: 'shielded', amountZats: '2509992' })
+    expect(unfunded.approvalData().quoteId).toBeUndefined()
+    await unfunded.close()
+    expect(await empty.port.prepare({ ...input, purpose: 'funding' })).toBeNull()
   })
 
   test('prefers instant ZEC, frees what it does not use, and skips the Zcash wait', async () => {

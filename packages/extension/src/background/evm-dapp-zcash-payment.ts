@@ -427,7 +427,8 @@ export function createEvmDAppZcashPaymentPort(
         }
         const balances = await zcash.balances(scope)
         const total = Object.values(balances).reduce((sum, raw) => sum + BigInt(raw), 0n)
-        if (total === 0n) {
+        // A payment is shown even without any ZEC, so the user learns how much it takes.
+        if (total === 0n && input.purpose === 'funding') {
           reviewing.delete(input.origin)
           return null
         }
